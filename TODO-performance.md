@@ -105,7 +105,11 @@ change in medians per round and across all samples, plus the median of paired ch
 | Benchmark | Round 1 | Round 2 | Round 3 | Pooled | Paired |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Fresh 64 bytes | −18.0% | −18.3% | −16.1% | −17.1% | −16.9% |
+| Cached 64 bytes | −1.3% | +1.3% | −0.6% | −0.6% | −0.6% |
 | Fresh 180 bytes | −9.4% | −10.2% | −9.8% | −9.8% | −10.0% |
+| Cached 180 bytes | −0.3% | −0.6% | +0.3% | +0.3% | +0.3% |
+| Fresh 512 bytes | −1.5% | −0.1% | +1.0% | +0.3% | +0.0% |
+| Cached 512 bytes | 0.0% | +0.7% | 0.0% | 0.0% | −0.2% |
 | Fresh 1024 bytes | +0.3% | +5.8% | −0.7% | 0.0% | +0.6% |
 | Cached 1024 bytes | −1.5% | +2.3% | +2.0% | +0.7% | +0.6% |
 | Fresh 1418 bytes | +1.2% | +1.0% | +1.0% | +0.5% | +0.8% |
