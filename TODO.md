@@ -32,7 +32,7 @@ Target: remove most of the 78–96 bytes of HOT padding by reordering standalone
 - [x] Interleave non-HOT routines (`sign`, `rand`, `stock`, `binv`, `hmac`, `expand`, `keys`, `sha256`, `ecinit`) around HOT entries while preserving the `shaend` → `shablk` fallthrough; the combined layout removes all but 2 bytes of HOT padding.
 - [x] Trim two safe instructions in `src/aesgcm.asm`: materialize the `0xC2...00` mask with `push -62; pop r8; shl r8, 56`, and use `add esi, 16` for the low `SB` address.
 
-Partial result: moving the `sha.asm` include before `aesgcm.asm` saves 8 bytes in the default image. With NASM 3.01, the same certificate and site, the baseline image was 17,739 bytes and this order builds to 17,731 bytes; HOT padding was 58 and 50 bytes respectively. The 50–70 byte target is not met. Moving `seal_cached` across the AES hot routines also failed the JCC alignment check and was reverted.
+First result: moving the `sha.asm` include before `aesgcm.asm` saved 8 bytes in the default image. With NASM 3.01 and the same certificate and site, the baseline image was 17,739 bytes and this order built to 17,731 bytes, with HOT padding reduced from 58 to 50 bytes. Moving `seal_cached` across the AES hot routines failed the JCC alignment check and was reverted.
 
 Additional result: moving `ecinit` after `inv` in `src/curves.asm` saves 32 bytes from the 17,731-byte image (to 17,699 bytes), with HOT padding reduced from 50 to 18 bytes.
 
