@@ -1,5 +1,6 @@
 ; aesgcm.asm: AES-128-GCM. A part of os.asm, which includes it.
 ; ----------------------------------------------------------------------------
+%include "hot/seal.asm"
         HOT 0x06006000          ; H-power setup, ks64, and seal_sb entry/exit branches
 ; seal: a TLS 1.3 record at rdi for the ecx bytes at rsi and, behind them inside it, the
 ; byte al that says what they are, under AES-128-GCM; key | iv at rbx (the key's 16
@@ -229,6 +230,7 @@ ks64:   push 1
         pshufb xmm3, xmm7
         jmp aes4
 
+%include "hot/gh1.asm"
         HOT 0xFFB39FFF
 ; gh1: xmm2 = sum of eax/16 products (xmm0, then blocks from rsi+16) with H^m .. H^1 at rbx,
 ; three multiplies each (Karatsuba), reduced once (xmm6 = 0xC2..00, xmm7 = BSWAPM)
@@ -296,6 +298,7 @@ aeskey: movdqu xmm0, [rsi]
         movdqa [rdi], xmm0
         ret
 
+%include "hot/aes4.asm"
         HOT 0xFFFFF79F
 ; aes4: xmm0-xmm3 = AES of xmm0-xmm3 under the round keys at RK (clobbers eax, xmm5)
 aes4:   mov eax, RK
@@ -333,3 +336,5 @@ aessingle:
         movdqa xmm5, [rax+16]
         aesenclast xmm0, xmm5
         ret
+
+%include "hot/tail.asm"
