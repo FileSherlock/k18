@@ -26,12 +26,13 @@ Evidence: the implementation is present in `tools/ec.py`, `src/curves.asm`, `src
 
 ## 2. Image size: nop elimination
 
-Target: remove most of the 78–96 bytes of HOT padding by reordering standalone crypto routines.
+Target: remove most of the 78–96 bytes of HOT padding by reordering standalone crypto routines. This target remains open.
 
-- Every routine in `sha.asm`, `curves.asm`, and `aesgcm.asm` has no fallthrough into it except `shaend -> shablk` and `freeze -> put4`.
-- Put narrow-mask `vm` (`HOT 0x03000000`, offsets 24 and 25 only) first to pin the mod-32 phase of everything after it within one byte across default, `IP=`, and `IP6=` builds.
-- Interleave non-HOT routines (`sign`, `rand`, `stock`, `binv`, `hmac`, `expand`, `keys`, `sha256`, `ecinit`) to bridge directly into each HOT mask with near-zero nops. Target 50–70 bytes saved with no code changes.
-- Trim small instructions where safe: in `aesgcm.asm`, change `mov r8, 0xC200000000000000` (10 bytes) to `push -62; pop r8; shl r8, 56` (8 bytes), saving two bytes; change `add rsi, 16` to `add esi, 16` because `SB` is below 4 GiB, saving one byte.
+- [x] Keep narrow-mask `vm` (`HOT 0x03000000`, offsets 24 and 25 only) first to pin the mod-32 phase of everything after it.
+- [ ] Interleave non-HOT routines (`sign`, `rand`, `stock`, `binv`, `hmac`, `expand`, `keys`, `sha256`, `ecinit`) to bridge directly into each HOT mask with near-zero nops; target 50–70 bytes saved.
+- [x] Trim two safe instructions in `src/aesgcm.asm`: materialize the `0xC2...00` mask with `push -62; pop r8; shl r8, 56`, and use `add esi, 16` for the low `SB` address.
+
+Partial result: moving the `sha.asm` include before `aesgcm.asm` saves 8 bytes in the default image. With NASM 3.01, the same certificate and site, the baseline image was 17,739 bytes and this order builds to 17,731 bytes; HOT padding was 58 and 50 bytes respectively. The 50–70 byte target is not met. Moving `seal_cached` across the AES hot routines also failed the JCC alignment check and was reverted.
 
 ## 3. Protocol and tooling edge cases
 
