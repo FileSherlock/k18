@@ -35,6 +35,7 @@ HSTS ?=
 CACHE ?= 600
 HEADERS ?=
 COMPRESS ?= 1
+export SITE
 # (they reach tools/pack.py and tools/made.py by way of the environment, as they are: a
 # header's quotes are a header's, and no shell reads them)
 export P80 HSTS CACHE HEADERS COMPRESS
@@ -109,10 +110,10 @@ $(GEN) &: tools/gen.py tools/ec.py $(ID) $(B)/names.conf
 PACKED := $(B)/site.inc $(B)/site.bin
 $(B)/site.conf: FORCE
 	@mkdir -p $(B)
-	@{ printf '%s\n' '$(SITE)' "$$P80" "$$HSTS" "$$CACHE" "$$HEADERS" "$$COMPRESS"; find $(SITE) -type f -printf '%p %s %T@\n' | sort; } > $@.$$$$; \
+	@{ printf '%s\n' "$$SITE" "$$P80" "$$HSTS" "$$CACHE" "$$HEADERS" "$$COMPRESS"; find "$$SITE" -type f -printf '%p %s %T@\n' | sort; } > $@.$$$$; \
 	 if cmp -s $@.$$$$ $@; then rm $@.$$$$; else mv $@.$$$$ $@; fi
 $(PACKED) &: tools/pack.py $(B)/site.conf $(GEN)
-	python3 tools/pack.py $(SITE) $(B)
+	python3 tools/pack.py "$$SITE" $(B)
 
 # It is assembled twice. Memory is barred from execution a page at a time, so the image's
 # code has to end where a page ends, and nothing is padded for that: the image is loaded
