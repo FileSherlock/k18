@@ -90,9 +90,9 @@ per fresh record. Image sizes use NASM 3.01 with the same certificate and site.
 | Direct multiplication in the eight-power setup | 334 → 313 (−6.3%) | 532 → 505 (−5.1%) | Cached 512 bytes slowed by 6.2%. Image grew by 34 bytes and failed JCC alignment. |
 | One backward branch in the setup loop | 335 → 332 (−0.9%) | 529 → 533 (+0.8%) | The short-record differences were within run variation. JCC passed, and the image grew by 2 bytes. |
 
-All three trials matched the independent AES-GCM checks, including fresh, decrypt, and
-cached lengths around 192 bytes and a short record followed by a larger cached record under
-the same key. None showed a gain worth retaining. These timings cover one WSL host.
+All three trials passed the independent AES-GCM correctness checks for fresh sealing,
+opening, and cached sealing at lengths around 192 bytes. They also passed a short record
+followed by a larger cached record under the same key. These timings cover one WSL host.
 
 Evaluate a smaller GHASH fold or reduced H-power setup for short records, with the path
 selected only from public record length; retain the eight-block path for larger records if
