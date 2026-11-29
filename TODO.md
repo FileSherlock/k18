@@ -76,8 +76,8 @@ Evidence: `test/test_pack.py::BrotliSelectionTests` covers Brotli qualifying whe
 
 ### P0: Improve vulnerability handling
 
-- `SECURITY.md` currently directs researchers to report vulnerabilities through a public issue. Replace that with private reporting instructions and a clear response and coordinated-disclosure policy.
-- Enable GitHub private vulnerability reporting for the repository. Use private security advisories for confirmed vulnerabilities and coordinate fixes and disclosure with reporters.
+- `SECURITY.md` directs researchers to GitHub private vulnerability reporting and documents private response and coordinated disclosure.
+- GitHub private vulnerability reporting, secret scanning, push protection, and Dependabot alerts are enabled for this repository. Use private security advisories for confirmed vulnerabilities and coordinate fixes and disclosure with reporters.
 
 ### P1: Make development collaborative
 
