@@ -4,28 +4,25 @@ Ordered by priority. Performance and image size work comes first; protocol and t
 
 ## 1. Handshake CPU and bulk-sealing performance
 
-### Reduce `straight()` size and work
+### [x] Reduce `straight()` size and work
 
 Target: about 77 fewer bytes and about 5,000 fewer uops per handshake in `straight()` (`step.inc`).
 
-- `fadd19`, `fsub19`, `fsqr`, and `fmul1` preserve `edi`, `esi`, and `ebx`.
-- `fmul` preserves `edi` and `ebx`, and sets `esi = ebx`.
-- `straight()` currently emits a five-byte `mov reg, REGS + 32*r` before each of the 18 `STEP25519` calls. Track `(edi, esi, ebx)` across those calls to omit repeated loads: Z + T followed by Z - T, T3 + T2 followed by T3 - T2, `ebx = T1` surviving from operation 11 through operation 15, and `edi` on operations 5 and 16. Use two-byte `mov reg, reg` for squarings and chained operands. This loop runs 255 times per handshake.
-- In `xdh`, start the ladder at bit 254 instead of 255 (RFC 7748 section 5). Clamping and `byte [rbx+31], 0x7F` always zero bit 255. `STEP25519` on `(1:0)` and `(u:1)` returns `(1:0)` and `(4u^2:4u) == (u:1)`, so the extra step is dead and costs about 370 cycles per handshake.
+- `tools/ec.py::straight()` tracks the operand registers across calls, uses register copies for chained operands, and avoids reloading operands preserved by field operations. `src/curves.asm::xdh` starts the clamped-scalar ladder at bit 254.
 
-### Remove `loop` from hot loops on Skylake
+### [x] Remove `loop` from hot loops on Skylake
 
 Target: eliminate 3,076 microcoded loop iterations per handshake, about 15,000+ cycles or 4% of a roughly 400k-cycle server handshake on Skylake. On Skylake, `loop rel8` uses un-fused microcode at about 6–7 cycles per iteration, compared with about one cycle for fused `dec ecx; jnz`.
 
-- `cswap`: four loops of 255 iterations (1,020 per handshake). Since `R_X` is below 4 GiB, replace `add rdi, 16; loop .s` (6 bytes) with `add edi, 16; dec ecx; jnz .s` (7 bytes), costing one byte.
-- `hmac`: 128 loops of 14 iterations (1,792 per handshake). XOR `HB` in qwords or XMM registers, or use `dec ecx; jnz`, to remove the bytewise loops.
-- `shaout`: eight loops of 33 iterations (264 per handshake). Replace `loop .o` with `dec ecx; jnz .o`, costing two bytes.
+- `src/curves.asm::cswap` and `src/sha.asm::hmac`/`shaout` use `dec ecx; jnz` in the relevant hot loops.
 
-### Reuse sealing setup for bulk TSO records
+### [x] Reuse sealing setup for bulk TSO records
 
 Target: about 15% faster bulk sealing in `sendrun` and `seal`, for roughly 15–20 bytes of code.
 
-`sendrun` seals up to 45 records back-to-back under the same `[rbp+C_KIV]`, and `bdrain -> prf` does not touch `RK` or `HTAB`. Each `seal` call currently runs `aeskey` and recomputes H..H^4 (`aes4` plus three serial `gh1` calls, about 250 cycles of `seal`'s 1,780 cycles). Add a `seal` entry point that reuses `RK` and `HTAB` for records 2–45.
+`src/send.asm::sendrun` uses `seal` for the first record and `seal_cached` thereafter; `src/aesgcm.asm::seal_cached` reuses `RK` and `HTAB`. The stated performance target is an estimate and was not remeasured in this documentation update.
+
+Evidence: the implementation is present in `tools/ec.py`, `src/curves.asm`, `src/sha.asm`, `src/send.asm`, and `src/aesgcm.asm`. These optimizations predate this TODO update; no new performance measurements are claimed here.
 
 ## 2. Image size: nop elimination
 
