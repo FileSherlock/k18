@@ -68,6 +68,8 @@ int main(int argc, char **argv)
         L = op(tmp, out + 5, L - 21, kiv, i);           /* what it held, and its tag: not */
         jump(4, tmp + L - 1);
     }
+    sl_prime(out, m, 17, kiv, 12);
+    slc(out, m, 1419, kiv, 13);
     PUBLIC(m, sizeof m);
 
     /* Signatures: every nonce of a stock is secret (the host build lets us give them), and

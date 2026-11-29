@@ -20,7 +20,7 @@ Target: eliminate 3,076 microcoded loop iterations per handshake, about 15,000+ 
 
 Target: about 15% faster bulk sealing in `sendrun` and `seal`, for roughly 15–20 bytes of code.
 
-`src/send.asm::sendrun` uses `seal` for the first record and `seal_cached` thereafter; `src/aesgcm.asm::seal_cached` reuses `RK` and `HTAB`. The stated performance target is an estimate and was not remeasured in this documentation update.
+`src/send.asm::sendrun` uses `seal_prime` for the first record to set up `RK` and all eight GHASH powers in `HTAB`. Later records use `seal_cached` to reuse that setup. The stated performance target is an estimate and was not remeasured in this documentation update.
 
 Evidence: the implementation is present in `tools/ec.py`, `src/curves.asm`, `src/sha.asm`, `src/send.asm`, and `src/aesgcm.asm`. These optimizations predate this TODO update; no new performance measurements are claimed here.
 

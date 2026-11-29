@@ -144,8 +144,9 @@ int main(int argc, char **argv)
     ex(h, m, "\x20\x07" "derived", m + 100);
     hex("expand", h, 32);
     for (i = 0; i < 32; i++) kiv[i] = m[300 + i], kiv[32 + i] = m[400 + i];
-    for (i = 0; i < 14; i++) {       /* AES-128-GCM */
-        u32 n = (u32[]){1, 100, 1500, 15, 16, 17, 63, 64, 65, 128, 79, 80, 95, 96}[i], L;
+    const u32 gcm_lens[] = {1, 100, 1500, 15, 16, 17, 63, 64, 65, 128, 79, 80, 95, 96, 191, 192, 193};
+    for (i = 0; i < sizeof gcm_lens / sizeof *gcm_lens; i++) {       /* AES-128-GCM */
+        u32 n = gcm_lens[i], L;
         char t[32];
         L = sl(out, m, n, kiv, i * 77);
         sprintf(t, "gcm%u_%u", n, i * 77);
@@ -153,10 +154,17 @@ int main(int argc, char **argv)
         L = op(tmp, out + 5, L - 21, kiv, i * 77);    /* and back: the plaintext, then the tag */
         sprintf(t, "ungcm%u_%u", n, i * 77);
         hex(t, tmp, L);
+        L = sl_prime(out, m, n, kiv, i * 77);
+        sprintf(t, "gcmprime%u_%u", n, i * 77);
+        hex(t, out, L);
         L = slc(out, m, n, kiv, i * 77);
         sprintf(t, "gcmcached%u_%u", n, i * 77);
         hex(t, out, L);
     }
+    /* Prime a different key on a short record, then reuse it for a larger record. */
+    kiv[0] ^= 1;
+    sl_prime(out, m, 17, kiv, 1);
+    hex("gcmcached_short_then_long", out, slc(out, m, 512, kiv, 2));
     /* X25519 with our scalar e (clamped as in RFC 7748): key share, and the secret with the
      * public key of the all-zero private key; with scalars of all ones and all zeros, with a
      * client's u that has its top bit set (which is to be ignored), and with points of small
