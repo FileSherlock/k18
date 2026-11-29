@@ -193,7 +193,7 @@ sendrun:
         jne .cached
         mov qword [rsp+8], 1
         clc
-        call seal               ; (edi moves on)
+        call seal_prime         ; (edi moves on)
         jmp .sealed
 .cached:
         clc

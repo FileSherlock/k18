@@ -1,7 +1,19 @@
 ; aesgcm.asm: AES-128-GCM. A part of os.asm, which includes it.
 ; ----------------------------------------------------------------------------
 %include "hot/seal.asm"
-        HOT 0x06006000          ; H-power setup, ks64, and seal_sb entry/exit branches
+        HOT 0x00200C00          ; cache entries, H-power setup, seal_sb, and ks64
+; seal_cached: encryption after seal_prime under the same key. `bdrain -> prf` only reads
+; packets and does not change RK or HTAB. Zero here selects the existing schedule.
+seal_cached:
+        sbb r12, r12
+        xor r13d, r13d
+        jmp seal.init
+
+; First record in a sequence that will call seal_cached: always build all eight powers.
+seal_prime:
+        sbb r12, r12
+        jmp seal.full
+
 ; seal: a TLS 1.3 record at rdi for the ecx bytes at rsi and, behind them inside it, the
 ; byte al that says what they are, under AES-128-GCM; key | iv at rbx (the key's 16
 ; bytes, 16 more, and 12), number edx. Returns rdi = the record's end.
@@ -9,9 +21,15 @@
 ; its header and its tag. They are decrypted to rdi, and behind them goes the tag that
 ; record should have had, for the caller to compare (rdi = behind that).
 ; A key stream 64 bytes at a time, xored straight onto what was given, and a tag over
-; header | ciphertext | lengths, lined up in SB.
-seal:   pushad
-        sbb r12, r12            ; -1: decrypt (what we were given is the ciphertext)
+; header | ciphertext | lengths, lined up in SB. Uses four powers for short one-off calls.
+seal:   sbb r12, r12            ; -1: decrypt (what we were given is the ciphertext)
+        push 4
+        pop r13
+        cmp ecx, 192            ; the public length of the record input
+        jb .init
+.full:  push 8
+        pop r13
+.init:  pushad
         bswap edx               ; (the number goes on the nonce's last four bytes)
         mov edi, NB             ; the counter block: iv ^ number | counter
         mov rax, [rbx+32]
@@ -21,8 +39,11 @@ seal:   pushad
         stosd
         mov eax, 0x01000000     ; 1 for the tag, then 2, 3, ... (big-endian)
         stosd
+        test r13d, r13d
+        jz .key_ready
         mov rsi, rbx
         call aeskey
+.key_ready:
         movdqa xmm7, [BSWAPM]
         movdqa xmm1, [NB]
         movdqa xmm4, xmm1
@@ -38,10 +59,12 @@ seal:   pushad
         movq xmm6, r8
         call aes4               ; H = AES(0), and what the tag's hash is masked with
         movdqa [TAGM], xmm1
+        test r13d, r13d
+        jz .cached
         pshufb xmm0, xmm7       ; As a number (bytes reversed) H is kept times x: one bit
         movq rax, xmm0          ; to the left, and the bit that leaves at the top comes
-        pextrq rdx, xmm0, 1     ; back as 0xC2..01; then H^2 through H^8, for eight blocks
-        add rax, rax            ; at a time
+        pextrq rdx, xmm0, 1     ; back as 0xC2..01; prepare powers up to the fold width
+        add rax, rax
         adc rdx, rdx
         sbb rcx, rcx
         sub rax, rcx
@@ -51,7 +74,7 @@ seal:   pushad
         pinsrq xmm2, rdx, 1
         mov ebx, HTAB
         mov edi, ebx
-        mov cl, 8
+        mov cl, r13b
 .hp:    movdqa [rdi], xmm2
         pshufd xmm0, xmm2, 0x4E
         pxor xmm0, xmm2
@@ -64,36 +87,9 @@ seal:   pushad
         add edi, 16
         jmp .hp
 
-; seal_cached: encryption entry when sendrun seals another record under the same key.
-; `bdrain -> prf` only reads packets and does not change RK or HTAB.
-seal_cached:
-        pushad
-        sbb r12, r12
-        bswap edx
-        mov edi, NB
-        mov rax, [rbx+32]
-        stosq
-        mov eax, [rbx+40]
-        xor eax, edx
-        stosd
-        mov eax, 0x01000000
-        stosd
-        movdqa xmm7, [BSWAPM]
-        movdqa xmm1, [NB]
-        movdqa xmm4, xmm1
-        pshufb xmm4, xmm7
-        push 1
-        pop rax
-        movd xmm0, eax
-        paddd xmm4, xmm0
-        pxor xmm0, xmm0
-        call aes4
-        movdqa [TAGM], xmm1
-        push -62
-        pop r8
-        shl r8, 56
-        movq xmm6, r8
-        jmp seal_sb
+.cached:
+        push 8
+        pop r13
 
 seal_sb: mov rdi, [rsp]         ; o
         mov rsi, [rsp+8]        ; m
@@ -189,11 +185,11 @@ seal_sb: mov rdi, [rsp]         ; o
 %ifdef HOST
         call haad               ; (the tests may have other bytes hashed than a header's)
 %endif
-        ; GHASH of the ebp blocks at SB, up to eight at a time: (y ^ b0) H^m ^ ... ^ b_{m-1} H
+        ; GHASH of the ebp blocks at SB, up to r13d at a time: (y ^ b0) H^m ^ ... ^ b_{m-1} H
         ; in GF(2^128), reduced once.
         mov ebx, HTAB
         pxor xmm2, xmm2
-.g8:    mov eax, 8
+.g8:    mov eax, r13d
         cmp ebp, eax
         cmovb eax, ebp
         sub ebp, eax

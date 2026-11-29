@@ -68,8 +68,8 @@ cx23 large-file result before retaining a change.
 
 ## 4. Reduce fresh short-record AES-GCM overhead
 
-**Status: open. Eight-block GHASH folding merged in PR #31. Three follow-up trials did not
-meet the criteria below.**
+**Status: implemented. Short one-off records prepare four GHASH powers. Longer records and
+sequences that use cached sealing still use eight.**
 
 Target: keep the measured medium and large-record gains while reducing setup cost for short,
 freshly sealed records.
@@ -92,16 +92,16 @@ per fresh record. Image sizes use NASM 3.01 with the same certificate and site.
 
 All three trials passed the independent AES-GCM correctness checks for fresh sealing,
 opening, and cached sealing at lengths around 192 bytes. They also passed a short record
-followed by a larger cached record under the same key. These timings cover one WSL host.
+followed by a larger cached record under the same key.
 
-Evaluate a smaller GHASH fold or reduced H-power setup for short records, with the path
-selected only from public record length; retain the eight-block path for larger records if
-the measurements support it. Compare fresh and cached 64/180/512/1024/1418-byte records and
-the combined handshake on the same pinned CPU. Cover lengths around each dispatch and block
-boundary, partial final blocks, and multi-group records with the independent AES-GCM tests,
-Wycheproof, and constant-time checks. Keep a candidate only if the short-record gain exceeds
-measurement noise without a material regression in larger records, bulk cached sealing,
-handshake timing, or image size.
+The retained change splits short one-off calls from the explicit setup for cached sealing
+and shares nonce and tag setup between the two. The short path depends only on public record
+length. Under the same five-run protocol, fresh 64-byte records took 274 versus 334 TSC
+cycles (−18.0%) and fresh 180-byte records took 481 versus 531 (−9.4%). The other fresh
+and cached medians changed by −1.5% to +1.2%, and the combined handshake crypto benchmark
+changed by −0.6%. The default image shrank by 54 bytes to 17,629 bytes. These timings cover
+one WSL host. Independent AES-GCM tests, Wycheproof vectors, Valgrind constant-time checks,
+and default, IPv4, and IPv6 JCC alignment checks passed.
 
 ## 5. Measure TCP recovery on high-latency lossy paths
 
