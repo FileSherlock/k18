@@ -68,8 +68,8 @@ cx23 large-file result before retaining a change.
 
 ## 4. Reduce fresh short-record AES-GCM overhead
 
-**Status: eight-block GHASH folding merged in PR #31. A same-run comparison found fresh
-64-byte and 180-byte records about 11% slower; no short-record alternative has been tested.**
+**Status: open. Eight-block GHASH folding merged in PR #31. Three follow-up trials did not
+meet the criteria below.**
 
 Target: keep the measured medium and large-record gains while reducing setup cost for short,
 freshly sealed records.
@@ -79,6 +79,20 @@ records by 1.0%/6.3%/7.8% and cached records of those sizes by 13.2%/15.4%/16.4%
 64-byte and 180-byte records slowed by 11% each. Cached 64-byte records were unchanged,
 while cached 180-byte records improved by 5.2%. The combined handshake benchmark changed by
 -0.3%, within noise. See [the same-run benchmark](https://github.com/k18labs/k18/actions/runs/46113754716).
+
+In x86-64 WSL on a Ryzen 7 7800X3D, each trial was compared with `64966fa` in five
+alternating runs per side, all pinned to logical CPU 3. Values below are median TSC cycles
+per fresh record. Image sizes use NASM 3.01 with the same certificate and site.
+
+| Trial | Fresh 64 bytes | Fresh 180 bytes | Why it was dropped |
+| --- | ---: | ---: | --- |
+| Four GHASH powers below 192 bytes | 335 → 280 (−16.4%) | 531 → 484 (−8.9%) | Cached 64/180 bytes slowed by 3.2%/3.7%, and fresh 1024/1418 bytes by 4.6%/4.0%. Image grew by 40 bytes and failed JCC alignment. |
+| Direct multiplication in the eight-power setup | 334 → 313 (−6.3%) | 532 → 505 (−5.1%) | Cached 512 bytes slowed by 6.2%. Image grew by 34 bytes and failed JCC alignment. |
+| One backward branch in the setup loop | 335 → 332 (−0.9%) | 529 → 533 (+0.8%) | The short-record differences were within run variation. JCC passed, and the image grew by 2 bytes. |
+
+All three trials matched the independent AES-GCM checks, including fresh, decrypt, and
+cached lengths around 192 bytes and a short record followed by a larger cached record under
+the same key. None showed a gain worth retaining. These timings cover one WSL host.
 
 Evaluate a smaller GHASH fold or reduced H-power setup for short records, with the path
 selected only from public record length; retain the eight-block path for larger records if
