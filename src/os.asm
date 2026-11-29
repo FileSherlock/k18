@@ -540,7 +540,7 @@ shaconst:
 %include "tls.asm"          ; `handshake`: the ClientHello, and our flight
 %endif
 
-; Keep the standalone routine groups in this order to reduce padding before HOT entries.
+; Standalone routine fragments are interleaved around HOT entries to reduce padding.
 %include "curves.asm"       ; `xdh`, `sign`, `rand`, `stock`, and the arithmetic under them
 
 %include "sha.asm"          ; `keys`, `sha256`, `hmac`, `expand`

@@ -26,15 +26,17 @@ Evidence: the implementation is present in `tools/ec.py`, `src/curves.asm`, `src
 
 ## 2. Image size: nop elimination
 
-Target: remove most of the 78–96 bytes of HOT padding by reordering standalone crypto routines. This target remains open.
+Target: remove most of the 78–96 bytes of HOT padding by reordering standalone crypto routines.
 
 - [x] Keep narrow-mask `vm` (`HOT 0x03000000`, offsets 24 and 25 only) first to pin the mod-32 phase of everything after it.
-- [ ] Interleave non-HOT routines (`sign`, `rand`, `stock`, `binv`, `hmac`, `expand`, `keys`, `sha256`, `ecinit`) to bridge directly into each HOT mask with near-zero nops; target 50–70 bytes saved.
+- [x] Interleave non-HOT routines (`sign`, `rand`, `stock`, `binv`, `hmac`, `expand`, `keys`, `sha256`, `ecinit`) around HOT entries while preserving the `shaend` → `shablk` fallthrough; the combined layout removes all but 2 bytes of HOT padding.
 - [x] Trim two safe instructions in `src/aesgcm.asm`: materialize the `0xC2...00` mask with `push -62; pop r8; shl r8, 56`, and use `add esi, 16` for the low `SB` address.
 
 Partial result: moving the `sha.asm` include before `aesgcm.asm` saves 8 bytes in the default image. With NASM 3.01, the same certificate and site, the baseline image was 17,739 bytes and this order builds to 17,731 bytes; HOT padding was 58 and 50 bytes respectively. The 50–70 byte target is not met. Moving `seal_cached` across the AES hot routines also failed the JCC alignment check and was reverted.
 
-Additional partial result: moving `ecinit` after `inv` in `src/curves.asm` saves 32 bytes from the current 17,731-byte image (to 17,699 bytes), with HOT padding reduced from 50 to 18 bytes. This was built with NASM 3.01 against the same certificate and site; the build's JCC checks passed. The 50–70 byte target remains open.
+Additional result: moving `ecinit` after `inv` in `src/curves.asm` saves 32 bytes from the 17,731-byte image (to 17,699 bytes), with HOT padding reduced from 50 to 18 bytes.
+
+Combined layout result: `src/curves.asm`, `src/sha.asm`, and `src/aesgcm.asm` place standalone routine fragments around HOT entries, leaving `shaend` directly before `shablk`. With NASM 3.01 and the same certificate and site, the image is 17,683 bytes: 56 bytes below the 17,739-byte original baseline, and HOT padding is 2 bytes (the pinned `vm` pad). JCC and `make test` pass; `make outside` passes the Wycheproof and ECDSA checks. `make ct` was not verified because Valgrind's headers are unavailable in the environment. `measure.sh` fails on the hostile-client run with `ConnectionError("closed")`; the same failure was reproduced on the unmodified `acca4433` baseline, so no measure result is claimed.
 
 ## 3. Protocol and tooling edge cases
 
