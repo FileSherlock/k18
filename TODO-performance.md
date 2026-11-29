@@ -96,12 +96,26 @@ followed by a larger cached record under the same key.
 
 The retained change splits short one-off calls from the explicit setup for cached sealing
 and shares nonce and tag setup between the two. The short path depends only on public record
-length. Under the same five-run protocol, fresh 64-byte records took 274 versus 334 TSC
-cycles (−18.0%) and fresh 180-byte records took 481 versus 531 (−9.4%). The other fresh
-and cached medians changed by −1.5% to +1.2%, and the combined handshake crypto benchmark
-changed by −0.6%. The default image shrank by 54 bytes to 17,629 bytes. These timings cover
-one WSL host. Independent AES-GCM tests, Wycheproof vectors, Valgrind constant-time checks,
-and default, IPv4, and IPv6 JCC alignment checks passed.
+length. Three alternating comparisons on the same pinned Ryzen logical CPU used 5, 5, and
+15 samples per side. Across all 25 samples per side, the median for fresh 64-byte records fell
+from 334 to 277 TSC cycles (−17.1%), and for fresh 180-byte records from 531 to 479 (−9.8%).
+The other pooled fresh and cached medians changed by −0.6% to +0.7%. The table shows the
+change in medians per round and across all samples, plus the median of paired changes.
+
+| Benchmark | Round 1 | Round 2 | Round 3 | Pooled | Paired |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Fresh 64 bytes | −18.0% | −18.3% | −16.1% | −17.1% | −16.9% |
+| Fresh 180 bytes | −9.4% | −10.2% | −9.8% | −9.8% | −10.0% |
+| Fresh 1024 bytes | +0.3% | +5.8% | −0.7% | 0.0% | +0.6% |
+| Cached 1024 bytes | −1.5% | +2.3% | +2.0% | +0.7% | +0.6% |
+| Fresh 1418 bytes | +1.2% | +1.0% | +1.0% | +0.5% | +0.8% |
+| Cached 1418 bytes | +0.6% | −3.1% | +0.7% | +0.6% | +1.0% |
+| X25519 plus ECDSA | −0.6% | −3.4% | +0.7% | −0.3% | +0.1% |
+
+These timings cover one WSL host. The `test/bench.c` X25519-plus-ECDSA proxy measures those
+two operations in alternation. The default image shrank by 54 bytes to 17,629 bytes.
+Independent AES-GCM tests, Wycheproof vectors, Valgrind constant-time checks, and default,
+IPv4, and IPv6 JCC alignment checks passed.
 
 ## 5. Measure TCP recovery on high-latency lossy paths
 
