@@ -40,20 +40,24 @@ Target: remove most of the 78–96 bytes of HOT padding by reordering standalone
 
 ### Port 80 pipelined-request delay
 
-In `tcp.asm`, fix the 200 ms stall between `.quiet` and `.pwait`. If a second port 80 request arrives while a one-segment response (`P80_LEN <= MSS`, `F_DEFER = 0`, `P_MORE = 0`) is unacknowledged, `.pwait` parks it in `oohold` at `OO_SEQ = C_NXT` (kept for the ack). When the pure ACK arrives, `.inord` jumps to `.quiet`, which returns without checking `ooent`; the request remains stuck until the client's 200 ms TCP retransmission timer. Check `ooent` on this path and release the parked request promptly.
+- [x] Check `ooent` on the pure-ACK path and release a parked pipelined request promptly.
 
 ### IPv6 SYN-ACK MSS
 
-In `seg.asm`, advertise MSS 1,220 instead of 1,440. The server caps its own IPv6 segments at 1,220 (the 1,280-byte IPv6 minimum MTU) and ignores ICMPv6 Packet Too Big, but currently advertises 1,440 with `sub byte [rbx+57], 20`. Advertising 1,220 (for example `mov word [rbx+56], 0xC404`, one byte larger) avoids 1.5 KB post-quantum ClientHello packets hitting PMTU black holes on PPPoE (1492), WireGuard (1420), and 1280-MTU tunnels.
+- [x] Advertise MSS 1,220 in IPv6 SYN-ACKs to match the server's segment cap and IPv6 minimum MTU.
 
 ### CLI edge cases
 
-- `keynew`: `(( ${#1} > 64 )) || subj="/CN=$1"` puts `-n IP` into Subject CN. Let's Encrypt rejects IP CSRs with an IP in CN. Use `(( ${#1} > 64 )) || isip "$1" || subj="/CN=$1"`, or always use `subj=/`.
-- `renew`: if a first `renew --force` build fails and `$cert/old/` had no previous `server.key`, `mv "$cert/old/"* "$cert/"` aborts under `set -e` before the host is rebooted out of rescue mode. Ensure cleanup and reboot still happen when the old-key glob is empty.
+- [x] Keep IP addresses in the SAN and out of the Subject CN when creating a key request.
+- [x] Allow failed first forced renewal cleanup to continue when there is no old key to restore.
+
+Evidence: `tools/v6test.py` checks the IPv6 SYN-ACK MSS; `tools/k18test.sh` covers the IP-CN and failed-first-renewal cases. Those scripts were inspected but not completed here: Windows Bash could not run the checked-in CRLF script with its expected path handling. The port 80 ACK path was verified in `src/tcp.asm`.
 
 ### Brotli selection in `tools/pack.py`
 
-Evaluate brotli independently of the gzip `worth()` check. Some 1.5–3 KB assets can save a TCP record and at least 10% with brotli even when gzip falls just short. Also only add `br` when it reduces the number of wire segments; adding it for a one-byte win can add a duplicate response and 304 to `site.bin` without reducing segments.
+- [x] Evaluate Brotli independently of the gzip threshold and keep it only when it reduces wire records, as implemented in `tools/pack.py`.
+
+Evidence: `test/test_pack.py::BrotliSelectionTests` covers Brotli qualifying when gzip misses and omitting Brotli when it does not save another wire record.
 
 ## 0. Governance and project readiness
 
