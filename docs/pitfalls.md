@@ -193,8 +193,9 @@ One or two lines each. Add to it when something costs an hour; delete what stops
 - The data timer in the SYNs' table: a SYN flood would push real timers out.
 - Delaying the ack of a request for a long response: clients give up after seconds of
   unacknowledged data.
-- A window that doubles past 64 KB without SACK: it loses dozens of segments where the
-  path is narrower, recovered one per round trip. It grows slowly instead.
+- Earlier, a window doubled past 64 KB without SACK and lost dozens of segments on narrow
+  paths, recovering one per round trip. The current sender uses bounded SACK recovery and
+  caps the post-loss flight at 128 KiB.
 - Using a client's SACK information without keeping it: Linux bunches its acks, and
   D-SACK looks the same.
 - Three bits for the client's window shift: Linux sends 10. Four bits.

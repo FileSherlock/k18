@@ -141,6 +141,7 @@ $(B)/test_asm: test/test_asm.c test/asm.h $(OS) $(GEN)
 
 test: $(B)/test_asm
 	python3 tools/ec.py
+	python3 test/test_select.py
 	CERT=$(CERT) python3 test/test_crypto.py $(B)/test_asm
 
 # The same object against what others have made (tools/outside.sh fetch gets it into ext/):
