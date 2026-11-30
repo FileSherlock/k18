@@ -198,9 +198,36 @@ select: mov edi, REGS
         pxor xmm5, xmm5
         pxor xmm6, xmm6
         lea r8, [rsi+rax]
-        mov dl, 16
+        mov dl, 4
 .e:     movdqa xmm3, xmm1
         pcmpeqd xmm3, xmm0      ; all ones for the one wanted
+        movdqa xmm4, [r8]
+        pand xmm4, xmm3
+        por xmm5, xmm4
+        pand xmm3, [r8+16]
+        por xmm6, xmm3
+        paddd xmm1, xmm2
+        add r8, rcx
+        movdqa xmm3, xmm1
+        pcmpeqd xmm3, xmm0
+        movdqa xmm4, [r8]
+        pand xmm4, xmm3
+        por xmm5, xmm4
+        pand xmm3, [r8+16]
+        por xmm6, xmm3
+        paddd xmm1, xmm2
+        add r8, rcx
+        movdqa xmm3, xmm1
+        pcmpeqd xmm3, xmm0
+        movdqa xmm4, [r8]
+        pand xmm4, xmm3
+        por xmm5, xmm4
+        pand xmm3, [r8+16]
+        por xmm6, xmm3
+        paddd xmm1, xmm2
+        add r8, rcx
+        movdqa xmm3, xmm1
+        pcmpeqd xmm3, xmm0
         movdqa xmm4, [r8]
         pand xmm4, xmm3
         por xmm5, xmm4

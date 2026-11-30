@@ -262,11 +262,13 @@ segment i can be built at any time from those three values and i.
   it whole while it has data unread), and then something is lost where nothing was. So
   a window is used up to a segment short, and one smaller than a segment not at all
   (below, the timer).
-- **Loss** is signalled by a duplicate ack (once if at most two segments are in flight,
-  otherwise three times), by the client retransmitting old data, and by the timer; the
-  one segment at the client's ack is retransmitted. Until the client's ack reaches
-  `C_SND` nothing new is sent, so an ack that advances but not that far asks for a
-  segment that was lost too: it is retransmitted at once.
+- **Loss** is signalled by duplicate acks (once if at most two segments are in flight,
+  otherwise three times), by SACK reports, by the client retransmitting old data, and by
+  the timer. The bounded SACK scoreboard retransmits a hole after at least three later
+  segments have been reported received. Cumulative-ACK fast retransmit and the timer
+  remain fallbacks. Until the client's cumulative ack reaches `C_SND` nothing new is
+  sent, so an ack that advances but not that far can still trigger retransmission of the
+  next missing segment.
 - **Many records per frame** (`sendrun`). With `TSO`, all records that end inside what
   may go now, up to 45 (64 KiB), are sealed into one frame in a per-processor buffer
   (`txbig`); the card
@@ -274,7 +276,8 @@ segment i can be built at any time from those three values and i.
   field (`tcp_big`), and cuts where we would have. If what may go is under a third of the
   window and not the end of the response, it waits for the acks still to come (else small
   frames bring small acks, which release small frames). Retransmission is one record
-  (`sendseg`); a frame lost whole is recovered one segment a round trip.
+  (`sendseg`); SACK can repair several holes from one flight, while cumulative-ACK and
+  timer recovery remain fallbacks.
 - **Retransmission timer** (`tarm`, `tqrun`). A connection owed something (an ack
   outstanding, or the client's window closed) is in its processor's queue once: the first
   64 bytes of one of its client's frames, the time, the ack. A polling loop with nothing
@@ -570,7 +573,8 @@ Simplifications kept to save bytes. Ask before removing the ones about TLS.
   acknowledged all of the current response; the second is dropped with the rest of its
   segment and waits for the client's retransmission timer (0.2 s; `.busy`).
 - **TCP**:
-  - No SACK or timestamps: one loss found per round trip; windows past 64 KB open slowly.
+  - No TCP timestamps. RTT is measured once at the handshake; after 64 KB, the congestion
+    window grows slowly, and the post-loss flight is capped at 128 KiB.
   - No pacing: what an ack releases goes at once, so a path whose queue is shorter than
     that burst drops its tail. Pacing needs a per-connection timer (code, maybe some of
     the 128 bytes) and repeated round-trip measurement, in code where a mistake shows

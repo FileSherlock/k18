@@ -725,8 +725,9 @@ tcp:
         ;   - an ack that repeats: once, if two segments or less are on their way (no more
         ;     such acks can come), else three times (neighbours get swapped on the way,
         ;     and that looks the same). The segment it asks for goes again, once;
-        ;   - then, an ack that moves on by no more than that segment: the one after it
-        ;     was lost too (had it arrived, the ack would have gone past it);
+        ;   - SACK reports that show a hole after at least three later segments arrived;
+        ;     otherwise, an ack that moves on by no more than the missing segment means
+        ;     the one after it was lost too (had it arrived, the ack would have gone past it);
         ;   - the client sending old data again (it waits for our ack: `tcp_send`), and
         ;     time passing without an ack (`tqrun`).
         ; A client's request for the next response waits until it has acknowledged all of
@@ -867,11 +868,11 @@ tcp:
         mov eax, [rbp+C_ACK]
         call sendseg
 .pump:  movzx eax, word [rbx+P_WIN]
-        xchg al, ah             ; what the client takes beyond its ack (shifted as its SYN
-        mov cl, [rbp+C_FL2]     ; said; but once something has been lost on a connection,
-        shr cl, 4               ; no more than 64 KB, which was all there could be before
-        shl eax, cl             ; windows were scaled: beyond it we only feel our way
-        test byte [rbp+C_FL2], F_CA ; while nothing is lost),
+        xchg al, ah             ; what the client takes beyond its ack, scaled as its SYN
+        mov cl, [rbp+C_FL2]     ; said. After a loss, the advertised window is capped at
+        shr cl, 4               ; 128 KiB below; congestion control may allow less.
+        shl eax, cl
+        test byte [rbp+C_FL2], F_CA ; while nothing is lost,
         jz .wf
         mov edx, 0x1FFFF
         cmp eax, edx

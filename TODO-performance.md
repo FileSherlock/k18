@@ -164,3 +164,49 @@ and now caps outstanding data at 128 KiB. The tested cap reduced completion time
 two lossy CI cases without changing the no-loss control materially. The available runs do
 not establish target-server performance; retain the old limit if target-host results
 contradict this CI result.
+
+## 6. Current-main measurements on Ryzen 7 7800X3D under WSL2
+
+**Status: baseline captured; increasing the initial response window from 10 to 14 segments was not retained.**
+
+`make bench` on 2026-11-29 measured 134,905 cycles for X25519 (MAD 2,310), 53,776 for
+ECDSA signing (MAD 570), and 196,250 for the two in turn as a handshake (MAD 3,599).
+Four raw random qwords took 220 cycles. A fresh 1,418-byte AES-GCM record took 1,448
+cycles (MAD 41); a cached record took 1,355 (MAD 85). This is a WSL2 benchmark on a
+Ryzen 7 7800X3D, not a bare-metal result for the Skylake target server.
+
+The current `tools/bnecktest.sh` image passed its 6 MiB hash-checked controls twice at
+20 Mbit/s, queue 60, 50 ms RTT (3.745 and 3.691 s), and twice at 5 Mbit/s, queue 30,
+100 ms RTT (14.932 and 14.778 s). A separate deterministic 1% loss run at 20 Mbit/s,
+queue 200, 50 ms RTT completed in 16.657 s and verified the file hash; the bottleneck
+reported 41 drops.
+
+An experimental `WIN=14` image was compared with default `WIN=10` for one 6 MiB flow at
+20 Mbit/s, queue 10, 50 ms RTT. The three times were 34.201/34.708/34.996 s at `WIN=10`
+and 35.253/33.891/34.427 s at `WIN=14`; queue drops were 119/122/125 and 131/122/124,
+respectively. The median difference is within the spread of these runs, while the
+candidate dropped slightly more packets. At queue 60, the candidate's single run was
+3.755 s versus 3.691/3.745 s for the default. This did not show a repeatable gain, so
+the default initial window remains 10 segments.
+
+The configured Hetzner benchmark CLI is unavailable in this environment. The WSL2
+results are useful for same-host experiments only; validating on the physical target
+and its live network remains open.
+
+## 7. Reduce P-256 table-scan loop overhead
+
+**Status: four-way selector unroll is a candidate for CI constant-time verification.**
+
+On the same Ryzen 7 7800X3D WSL2 host, pinned to one CPU, seven baseline runs and five
+candidate runs measured 53,098 to 52,464 cycles for signing (−1.2%), 52,097 to 51,117
+for nonce stock generation (−1.9%), and 188,578 to 185,713 for the handshake proxy
+(−1.5%). Internal `make bench` MAD was 150–600 cycles for signing/stock and 700–4,300
+cycles for the handshake proxy. The candidate keeps the full 16-entry masked table scan
+at fixed addresses and unrolls four entries per loop iteration. The default image grows
+128 bytes (17,629 to 17,757); default, IPv4, and IPv6 image builds pass their JCC checks.
+
+`make test`, `make outside`, and the focused `test/test_select.py` pass. WSL2's Valgrind
+cannot start its constant-time run because its loader/debug-symbol combination is
+incompatible; the CI workflow installs `libc6-dbg` and must pass `make ct` before merge.
+An X25519 multiply-add fusion was also measured and discarded: X25519 regressed 0.54%,
+and the 0.51% handshake-proxy improvement was inside paired-run noise.

@@ -186,9 +186,11 @@ limited reached past its edge, a Linux client with data unread dropped it, and t
 a loss. The image before and the image after on that server in turn: 64 connections
 1.12 - 1.31 GB/s before and 1.24 - 1.30 after, 8 connections 0.77 - 0.98 and 0.89 -
 1.01, one connection 128 - 246 MB/s and 141 - 244; new TLS connections (12,200 and
-12,400 a second at 512 in flight) and kept requests the same. One connection goes by
-whether it has lost anything yet: one that has stays at 64 KB for good ("Over a
-distance"), which over 0.5 ms is 130 to 150 MB/s; one that has not goes at 190 to 245.
+12,400 a second at 512 in flight) and kept requests the same. The single-connection
+measurements varied with loss: on the image measured then, a flow that lost a segment
+stayed at a 64 KB flight limit and reached 130 to 150 MB/s over 0.5 ms; a flow without
+loss reached 190 to 245 MB/s. These are historical results from before the current
+post-loss 128 KiB cap; they do not measure the effect of that cap.
 
 How it is done:
 - **The card cuts the frames** (virtio's CSUM and HOST_TSO4, where offered). A frame of
@@ -216,13 +218,15 @@ such offsets in 32), and `HOT` pads to that. Images placed this way make as many
 connections as each other, within the spread of a row.
 
 ### Over a distance
-Windows are scaled, but SACK is not built, and without it losses are found one segment a
-round trip. A window that doubled every round trip up to 367 KB lost 91 segments at once
-on a path that held less, and took 23.6 s for 6 MiB. So:
-- the window doubles up to 64 KB, then grows by a segment for every 64 KiB acknowledged;
-- a response begins with 64 KB at most;
-- after its first loss, a connection's in-flight data is capped at 128 KB;
-- several losses in one window are repaired one round trip each, not one timer each.
+Windows are scaled, and the current sender uses SACK reports as a bounded scoreboard to
+rebuild multiple lost segments without waiting a round trip for each one. It retransmits
+a hole only after at least three later segments are reported received; cumulative-ACK
+fast retransmit and the retransmission timer remain fallbacks. Earlier, a window that
+doubled every round trip up to 367 KB lost 91 segments at once on a path that held less,
+and took 23.6 s for 6 MiB. The current sender's window behavior is:
+- it doubles the window up to 64 KB, then grows by a segment for every 64 KiB acknowledged;
+- each response begins with at most 64 KB in flight;
+- after the first loss, in-flight data is capped at 128 KB.
 
 6 MiB through emulated paths (`tools/bneck.sh`; an image without TSO, so a frame is a
 segment):

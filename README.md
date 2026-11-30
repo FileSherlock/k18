@@ -53,9 +53,9 @@ tests k18 on pushes and pull requests.
 - **Fast.** On a Hetzner cx23 (2 shared vCPUs): 10,000 to 11,100 new TLS 1.3
   connections a second with a full handshake, more than twice nginx with BoringSSL;
   105,000 to 125,000 small pages a second on kept connections, against nginx's 34,000;
-  large files at 1.2 GB/s, a quarter more than nginx. Without SACK, a large window
-  recovers losses slowly over long distances. [bench/README.md](bench/README.md) has
-  the details.
+  large files at 1.2 GB/s, a quarter more than nginx. Its bounded SACK scoreboard repairs
+  multiple losses from one flight; constrained paths still need careful window sizing.
+  [bench/README.md](bench/README.md) has the details.
 - **Reproducible.** An image without its key is the same bytes for whoever builds it.
   Every build writes what it is to `OUT/made`, and `tools/repro.sh` rebuilds the system
   from the source, that file and the certificates to compare.
