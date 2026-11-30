@@ -24,4 +24,3 @@ assert re.search(r"mov dl, 4\s+\.(?:e|scan):", select), "select loop must run fo
 loop = select.split(".e:", 1)[1].split("dec dl", 1)[0]
 assert "mov dl" not in loop, "select loop counter must not be reset inside the loop"
 assert "jnz .e" in select or "jnz .scan" in select
-
