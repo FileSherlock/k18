@@ -63,31 +63,7 @@ record: pushad
         jc .have
         add esi, 4
         sub ecx, 4
-        mov r10d, [rbp+C_PCACHE]
-        test r10d, r10d
-        jz .hash
-        movzx r11d, word [SITE+r10+2]
-        cmp r11d, ecx
-        ja .hash
-        push rsi
-        push rcx
-        lea edi, [SITE+r10+4]
-        mov ecx, r11d
-        repe cmpsb
-        pop rcx
-        pop rsi
-        jne .hash
-        cmp r11d, ecx
-        jae .cache
-        cmp byte [rsi+r11], ' '
-        je .cache
-        cmp byte [rsi+r11], '?'
-        jne .hash
-.cache: mov edx, r11d
-        mov r9d, ecx
-        mov ecx, r10d
-        jmp .hit
-.hash:  mov edi, 0x811C9DC5     ; The path, up to a space, a question mark or the end, and
+        mov edi, 0x811C9DC5     ; The path, up to a space, a question mark or the end, and
         xor edx, edx            ; its hash (FNV-1a)
 .pc:    cmp edx, ecx
         jae .pe
@@ -117,8 +93,7 @@ record: pushad
         je .hit
 .nx:    inc eax
         jmp .pr
-.hit:   mov [rbp+C_PCACHE], ecx ; Cache the matched path record for this connection.
-        movzx eax, word [SITE+rcx] ; The response for that path. Of its forms, the one for
+.hit:   movzx eax, word [SITE+rcx] ; The response for that path. Of its forms, the one for
         add esi, edx            ; this client: the header lines behind the path say which
         mov ecx, r9d
         sub ecx, edx

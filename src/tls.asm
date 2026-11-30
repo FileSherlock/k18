@@ -442,7 +442,6 @@ handshake:
         push 22
         pop rcx
         rep movsd
-        mov dword [rbp+C_PCACHE], 0
         and byte [rbp+C_FL2], 0xF1 ; (the window's shift and SACK permission stay)
         inc dword [rbp+C_ST]
         xchg eax, edi

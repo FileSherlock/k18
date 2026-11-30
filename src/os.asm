@@ -345,7 +345,6 @@ C_RTO   equ 104             ; how long this connection's timer waits: a quarter 
                             ;   second the first time, in units of 1/64 s (`tarm`)
 C_SACK  equ 108             ; cursor at byte 24 of the client's unused AES-128 key half
                             ; (`C_KIV+44+16..31`), away from `C_T0` and `C_RTO`
-C_PCACHE equ 112            ; last matched path record, in the remaining four bytes
 TSLOT   equ 128
 F_SACK  equ 1                ; C_FL2 bit 0: an application request arrived; the TLS SACK cursor is ready
 
