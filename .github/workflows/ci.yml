@@ -18,8 +18,11 @@ jobs:
       - name: Install build tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y nasm gcc make python3 python3-cryptography python3-pip \
-            brotli qemu-system-x86 iproute2 iptables libc6-dbg
+          source .github/apt-packages.env
+          sudo apt-get install -y "${CI_APT_PACKAGES[@]}"
+          for package in "${CI_APT_PACKAGES[@]}"; do
+            dpkg-query -W -f='${binary:Package}=${Version}\n' "${package%%=*}"
+          done
       - name: Build image
         run: make
       - name: Check TCP per-connection state layout

@@ -1,0 +1,210 @@
+name: Release assurance
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-assurance-${{ github.event.release.tag_name }}
+  cancel-in-progress: false
+
+jobs:
+  verify-and-package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the released source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update -qq
+          source .github/apt-packages.env
+          sudo apt-get install -y -qq "${RELEASE_APT_PACKAGES[@]}"
+          for package in "${RELEASE_APT_PACKAGES[@]}"; do
+            dpkg-query -W -f='${binary:Package}=${Version}\n' "${package%%=*}"
+          done
+
+      - name: Build and enforce the OS image size limit
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          limit=18000
+          mkdir -p release-build/certs
+          make B=release-build/dhcp CERT=release-build/certs/dhcp SITE=www NAME=k18-release.invalid release-build/dhcp/os.bin
+          make B=release-build/ipv4 CERT=release-build/certs/ipv4 SITE=www NAME=k18-release.invalid IP=192.0.2.15 release-build/ipv4/os.bin
+          make B=release-build/ipv6 CERT=release-build/certs/ipv6 SITE=www NAME=k18-release.invalid IP6=fd00::15 release-build/ipv6/os.bin
+          for variant in dhcp ipv4 ipv6; do
+            image="release-build/$variant/os.bin"
+            image_bytes=$(stat -c '%s' "$image")
+            site_bytes=$(stat -c '%s' "release-build/$variant/site.bin")
+            if (( site_bytes > image_bytes )); then
+              echo "release rejected: $variant site length exceeds image length" >&2
+              exit 1
+            fi
+            system_bytes=$((image_bytes - site_bytes))
+            printf '%s: system %s bytes (limit: < %s); full image %s bytes including site content\n' \
+              "$variant" "$system_bytes" "$limit" "$image_bytes"
+            if (( system_bytes >= limit )); then
+              echo "release rejected: $variant system is not smaller than $limit bytes" >&2
+              exit 1
+            fi
+          done
+
+      - name: Prepare source inventory and release checksums
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          SOURCE_REVISION: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          case "$RELEASE_TAG" in
+            ''|*[!A-Za-z0-9._+-]*) echo "release tag contains unsupported filename characters" >&2; exit 1 ;;
+          esac
+          mkdir -p dist
+          git archive --format=tar --prefix="k18-${RELEASE_TAG}/" "$SOURCE_REVISION" | gzip -n > "dist/k18-${RELEASE_TAG}-source.tar.gz"
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+          import pathlib
+          import subprocess
+          from datetime import datetime, timezone
+
+          tag = os.environ["RELEASE_TAG"]
+          revision = os.environ["SOURCE_REVISION"]
+          archive = pathlib.Path("dist") / f"k18-{tag}-source.tar.gz"
+          files = []
+          members = subprocess.run(
+              ["git", "ls-tree", "-r", "-z", "--name-only", revision],
+              check=True, stdout=subprocess.PIPE,
+          ).stdout.split(b"\0")
+          for member in filter(None, members):
+              name = member.decode("utf-8", "surrogateescape")
+              content = subprocess.run(
+                  ["git", "show", f"{revision}:{name}"],
+                  check=True, stdout=subprocess.PIPE,
+              ).stdout
+              files.append({
+                  "fileName": "./" + name,
+                  "SPDXID": f"SPDXRef-File-{len(files) + 1}",
+                  "checksums": [{"algorithm": "SHA256", "checksumValue": hashlib.sha256(content).hexdigest()}],
+                  "licenseConcluded": "NOASSERTION",
+                  "copyrightText": "NOASSERTION",
+              })
+          package_id = "SPDXRef-Package-k18"
+          sbom = {
+              "spdxVersion": "SPDX-2.3",
+              "dataLicense": "CC0-1.0",
+              "SPDXID": "SPDXRef-DOCUMENT",
+              "name": f"k18-{tag}-source-inventory",
+              "documentNamespace": f"https://spdx.org/spdxdocs/k18-{revision}",
+              "creationInfo": {
+                  "creators": ["Tool: k18-release-assurance-workflow"],
+                  "created": datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
+              },
+              "packages": [{
+                  "name": "k18 source",
+                  "SPDXID": package_id,
+                  "versionInfo": tag,
+                  "downloadLocation": "NOASSERTION",
+                  "filesAnalyzed": True,
+                  "licenseConcluded": "NOASSERTION",
+                  "licenseDeclared": "NOASSERTION",
+                  "copyrightText": "NOASSERTION",
+              }],
+              "files": files,
+              "relationships": [
+                  {"spdxElementId": package_id, "relationshipType": "CONTAINS", "relatedSpdxElement": item["SPDXID"]}
+                  for item in files
+              ],
+              "comment": "This inventory hashes tracked source files in the release commit. It is not a complete inventory of host build-environment or transitive tool dependencies.",
+          }
+          pathlib.Path("dist/source-inventory.spdx.json").write_text(json.dumps(sbom, indent=2) + "\n", encoding="utf-8")
+
+          sizes = {}
+          image_sizes = {}
+          for variant in ("dhcp", "ipv4", "ipv6"):
+              image_path = pathlib.Path(f"release-build/{variant}/os.bin")
+              site_path = pathlib.Path(f"release-build/{variant}/site.bin")
+              image_size = image_path.stat().st_size
+              site_size = site_path.stat().st_size
+              if site_size > image_size:
+                  raise SystemExit(f"{variant} site length exceeds image length")
+              sizes[variant] = image_size - site_size
+              image_sizes[variant] = image_size
+          metadata = {
+              "project": "k18",
+              "release_tag": tag,
+              "source_revision": revision,
+              "build_environment": {
+                  "runner": "ubuntu-24.04 (GitHub-hosted)",
+                  "direct_package_versions": subprocess.check_output(
+                      ["dpkg-query", "-W", "-f=${binary:Package}=${Version}\\n",
+                       "nasm", "make", "python3", "python3-cryptography", "python3-brotli"],
+                      text=True,
+                  ).splitlines(),
+                  "direct_package_lock_sha256": hashlib.sha256(
+                      pathlib.Path(".github/apt-packages.env").read_bytes()
+                  ).hexdigest(),
+              },
+              "source_archive": archive.name,
+              "source_archive_sha256": hashlib.sha256(archive.read_bytes()).hexdigest(),
+              "os_system_size_bytes": sizes,
+              "os_system_size_limit_bytes_exclusive": 18000,
+              "os_image_size_bytes_including_site_content": image_sizes,
+              "os_images_published": False,
+              "note": "The 18,000-byte limit applies to the system portion, excluding variable site content. Full image sizes are reported separately. OS images are built only for size verification: deployable images contain operator-specific identity material and are not generic release artifacts.",
+          }
+          pathlib.Path("dist/release-build.json").write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
+          PY
+          (cd dist && sha256sum k18-*-source.tar.gz source-inventory.spdx.json release-build.json > SHA256SUMS)
+
+      - name: Upload release assurance files for the publisher
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-assurance-files
+          path: dist/
+          if-no-files-found: error
+          retention-days: 1
+
+  publish-and-attest:
+    needs: verify-and-package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+    steps:
+      - name: Download verified release assurance files
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: release-assurance-files
+          path: dist/
+
+      - name: Attest release source archive provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: dist/k18-*-source.tar.gz
+
+      - name: Attest source inventory
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: dist/k18-*-source.tar.gz
+          sbom-path: dist/source-inventory.spdx.json
+
+      - name: Upload release assurance files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$RELEASE_TAG" dist/k18-*-source.tar.gz dist/source-inventory.spdx.json dist/release-build.json dist/SHA256SUMS

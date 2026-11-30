@@ -59,6 +59,7 @@ class SiteSymlinkTests(unittest.TestCase):
                 self.pack(site, out)
             self.assertFalse((out / "site.bin").exists())
 
+
     def test_rejects_directory_symlink(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -108,6 +109,29 @@ class SiteSymlinkTests(unittest.TestCase):
                 with self.assertRaisesRegex(SystemExit, "cannot safely open sub/public.txt"):
                     self.pack(site, out)
             self.assertFalse((out / "site.bin").exists())
+
+
+class ResponseHeaderConfigTests(unittest.TestCase):
+    def test_accepts_safe_site_security_headers(self):
+        headers = pack.response_headers("Content-Security-Policy: default-src 'self';;Referrer-Policy: no-referrer")
+        self.assertEqual(headers, [b"Content-Security-Policy: default-src 'self'", b"Referrer-Policy: no-referrer"])
+
+    def test_rejects_malformed_header_line(self):
+        with self.assertRaisesRegex(SystemExit, "invalid HEADERS entry"):
+            pack.response_headers("not-a-header")
+
+    def test_rejects_header_name_with_whitespace(self):
+        with self.assertRaisesRegex(SystemExit, "invalid HEADERS entry"):
+            pack.response_headers("Bad Name: value")
+
+    def test_rejects_control_characters_in_value(self):
+        with self.assertRaisesRegex(SystemExit, "invalid HEADERS entry"):
+            pack.response_headers("X-Test: good\x00bad")
+
+    def test_rejects_server_managed_framing_headers_case_insensitively(self):
+        for header in ("Content-Length: 999", "transfer-encoding: chunked", "Connection: close"):
+            with self.subTest(header=header), self.assertRaisesRegex(SystemExit, "managed by k18"):
+                pack.response_headers(header)
 
 
 if __name__ == "__main__":

@@ -35,6 +35,7 @@
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
+#include "bench_request.h"
 
 enum { FREE, CONNECTING, HANDSHAKE, REQUEST, RESPONSE };
 #define NB 200000            // histogram: buckets of 10 us, up to 2 s; the last one is "longer"
@@ -50,13 +51,16 @@ typedef struct {
     char buf[2048];
 } conn;
 
-static const char REQ[] = "GET / HTTP/1.1\r\nHost: x\r\n\r\n";
+static char REQ[4096];
+static size_t REQ_LEN;
+static int REQ_HEAD;
 static int W = 64, T = 10, KA = 1, PLAIN, TIMEOUT = 10, ep, measuring;
 static struct sockaddr_in dst, src;
 static int have_src;
 static SSL_CTX *ctx;
 static stats *st;
 static conn *C;
+static char body[16384];
 
 static uint64_t now_us(void) {
     struct timespec t;
@@ -120,7 +124,8 @@ static int resp_len(const char *b, int n) {
     if (e2 && (!e || e2 < e)) h = e2 + 4 - b;
     else if (e) h = e + 2 - b;
     else return 0;
-    for (const char *p = b; p < b + h - 15; p++)
+    if (REQ_HEAD || !strncmp(b, "HTTP/1.1 304 ", 13) || !strncmp(b, "HTTP/1.1 204 ", 13)) return h;
+    for (const char *p = b; p + 15 <= b + h; p++)
         if ((p == b || p[-1] == '\n') && !strncasecmp(p, "Content-Length:", 15)) return h + atoi(p + 15);
     return h;
 }
@@ -158,7 +163,7 @@ static void drive(conn *c) {
     for (;;) {
         if (c->st == REQUEST) {
             if (KA > 1) c->t0 = now_us();
-            r = PLAIN ? write(c->fd, REQ, sizeof REQ - 1) : SSL_write(c->ssl, REQ, sizeof REQ - 1);
+            r = PLAIN ? write(c->fd, REQ, REQ_LEN) : SSL_write(c->ssl, REQ, REQ_LEN);
             if (r <= 0) {
                 if (!blocked(c, r)) done(c, 1);
                 return;
@@ -167,16 +172,19 @@ static void drive(conn *c) {
             c->got = c->want = 0;
         }
         for (;;) {  // RESPONSE
-            r = PLAIN ? read(c->fd, c->buf + c->got, sizeof c->buf - c->got)
-                      : SSL_read(c->ssl, c->buf + c->got, sizeof c->buf - c->got);
+            char *dst = c->want ? body : c->buf + c->got;
+            int cap = c->want ? sizeof body : sizeof c->buf - c->got;
+            r = PLAIN ? read(c->fd, dst, cap) : SSL_read(c->ssl, dst, cap);
             if (r <= 0) {
                 if (!blocked(c, r)) done(c, 1);
                 return;
             }
             c->got += r;
-            if (!c->want) c->want = resp_len(c->buf, c->got);
+            if (!c->want) {
+                c->want = resp_len(c->buf, c->got);
+                if (!c->want && c->got == sizeof c->buf) return done(c, 1);
+            }
             if (c->want && c->got >= c->want) break;
-            if (c->got == sizeof c->buf) return done(c, 1);  // (not our page)
         }
         if (measuring) {
             uint64_t us = now_us() - c->t0;
@@ -233,6 +241,11 @@ int main(void) {
     const char *e;
     int P = 4, dport;
     char dip[64] = "10.0.2.15";
+    if (!bench_request_build(REQ, sizeof REQ, getenv("BENCH_METHOD"), getenv("BENCH_PATH"),
+                             getenv("BENCH_HEADERS"), &REQ_LEN, &REQ_HEAD)) {
+        fputs("bench: invalid BENCH_METHOD, BENCH_PATH, or BENCH_HEADERS\n", stderr);
+        return 2;
+    }
     PLAIN = getenv("PLAIN") != NULL;
     dport = PLAIN ? 80 : 443;
     if ((e = getenv("DST"))) sscanf(e, "%63[^:]:%d", dip, &dport);

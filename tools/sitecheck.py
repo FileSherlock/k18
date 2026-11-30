@@ -154,6 +154,17 @@ def main():
     check(f"all {len(paths)} paths on one connection", lambda: all_on_one("GET"))
     check("the head of each, for HEAD", lambda: all_on_one("HEAD"))
 
+    def cached_paths():
+        c = Conn()
+        for target in ("/", "/?cache-buster=1", "/docs/", "/"):
+            c.get(target)
+            if not same(c.response(), paths["/" if target.startswith("/?") else target]):
+                raise AssertionError(target)
+        c.close()
+        return True
+
+    check("repeated path lookup with query strings", cached_paths)
+
     def fresh():
         for p in small:
             c = Conn()

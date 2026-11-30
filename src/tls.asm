@@ -50,8 +50,9 @@ handshake:
         mov ebx, edi            ; the ServerHello goes here
         ; What the client offers. Behind the session id, the cipher suites and the
         ; compression methods come the extensions: type, length, data (two bytes each for
-        ; the first two). Three matter: the versions (43: TLS 1.3 must be among them), the
-        ; groups (10: is x25519 among them?) and the key shares (51: group, length, key;
+        ; the first two). Four matter: the versions (43: TLS 1.3 must be among them), the
+        ; groups (10: is x25519 among them?), signature algorithms (13: is 0x0403 offered?)
+        ; and the key shares (51: group, length, key;
         ; ours is group 29 with 32 bytes). Every length is the client's: an extension
         ; counts if all of it lies inside the ClientHello, and what is looked at inside
         ; one lies inside that extension. (The x25519 share is found by walking the key
@@ -60,6 +61,7 @@ handshake:
         push rsi
         xor edx, edx            ; dl, bit 0: TLS 1.3 is offered, bit 1: x25519 is
         xor r11d, r11d          ; where the x25519 key share is (0: nowhere)
+        xor r8d, r8d            ; seen negotiation extensions (duplicates are forbidden)
         lea edi, [r10+38]
         movzx ecx, byte [rdi]   ; session id (these two lengths are within reach in any case:
         lea edi, [rdi+rcx+1]    ; the transcript has room for a ClientHello of any size)
@@ -87,7 +89,23 @@ handshake:
         add esi, eax            ; where this extension ends
         cmp esi, ebx
         ja .seen
-        movzx ecx, word [rdi]   ; which it is
+        movzx ecx, word [rdi]   ; which it is; reject duplicate negotiation extensions
+        mov eax, 1
+        cmp cx, 0x2b00
+        je .dupe
+        shl eax, 1
+        cmp cx, 0x0a00
+        je .dupe
+        shl eax, 1
+        cmp cx, 0x0d00
+        je .dupe
+        shl eax, 1
+        cmp cx, 0x3300
+        jne .unique
+.dupe:  test r8d, eax
+        jnz .badext
+        or r8d, eax
+.unique:
         add edi, 5              ; The versions (after a length of one byte): is TLS 1.3
         mov ax, 0x0403          ; among them?
         mov dh, 1
@@ -97,19 +115,42 @@ handshake:
         mov ax, 0x1d00
         mov dh, 2
         cmp cx, 0x0a00
-        je .list
+        je .groups
+        cmp cx, 0x0d00
+        je .sig
         cmp cx, 0x3300
         jne .nxt
-.ks:    lea eax, [rdi+36]       ; The key shares: group, length, key
+.ks:    cmp edi, esi            ; its two-byte vector length must fit inside the extension
+        ja .badext
+        movzx ecx, word [rdi-2] ; and its contents must end exactly at the extension's end
+        xchg cl, ch
+        lea eax, [rdi+rcx]
         cmp eax, esi
-        ja .nxt
-        cmp dword [rdi], 0x20001d00 ; (x25519, 32 bytes)
-        jne .nks
-        mov r11d, edi
-.nks:   movzx eax, word [rdi+2]
+        jne .badext
+        cmp edi, esi            ; an empty key_share vector is answered with HelloRetryRequest
+        je .nxt
+.kse:   lea eax, [rdi+4]        ; each entry has a group and a bounded key length
+        cmp eax, esi
+        ja .badext
+        movzx eax, word [rdi+2]
         xchg al, ah
-        lea edi, [rdi+rax+4]
-        jmp .ks
+        test eax, eax
+        jz .badext
+        lea ecx, [rdi+rax+4]
+        cmp ecx, esi
+        ja .badext
+        cmp word [rdi], 0x1d00    ; X25519 shares must be exactly 32 bytes
+        jne .nks
+        cmp word [rdi+2], 0x2000
+        je .xok
+        mov al, 47
+        pop rsi
+        jmp .alert
+.xok:   mov r11d, edi
+.nks:   mov edi, ecx
+        cmp edi, esi
+        jb .kse
+        jmp .nxt
 .list:  lea ecx, [rdi+2]        ; (is the word ax among the words up to the extension's end?)
         cmp ecx, esi
         ja .nxt
@@ -117,6 +158,40 @@ handshake:
         mov edi, ecx
         jne .list
         or dl, dh
+        jmp .nxt
+.groups: cmp edi, esi           ; the two-byte vector length must fit inside the extension
+        ja .badext
+        movzx ecx, word [rdi-2] ; supported_groups has a bounded, even vector
+        xchg cl, ch
+        lea eax, [rdi+rcx]
+        cmp eax, esi
+        jne .badext
+        test ecx, 1
+        jnz .badext
+        test ecx, ecx
+        jz .badext
+        mov ax, 0x1d00
+        shr ecx, 1
+        repne scasw
+        jne .nxt
+        or dl, 2
+        jmp .nxt
+.sig:   cmp edi, esi            ; its two-byte vector length must fit inside the extension
+        ja .badext
+        movzx ecx, word [rdi-2] ; signature_algorithms: a bounded, even vector of schemes
+        xchg cl, ch
+        lea eax, [rdi+rcx]
+        cmp eax, esi
+        jne .nxt
+        test ecx, 1
+        jnz .nxt
+        test ecx, ecx
+        jz .nxt
+        mov ax, 0x0304          ; wire bytes 04 03 (ecdsa_secp256r1_sha256)
+        shr ecx, 1
+        repne scasw
+        jne .nxt
+        or dl, 4
 .nxt:   mov edi, esi
         jmp .ext
         ; A client we can't serve is told so, and that is the connection: one that has no
@@ -146,12 +221,14 @@ handshake:
         mov al, 40
         cmp dword [SUITE], 0
         jl .alert
+        test dl, 2
+        jz .alert
+        test dl, 4
+        jz .alert
         test r11d, r11d
         jnz .has
         test byte [rbp+C_FL2], F_HRR
         jnz .alert
-        test dl, 2
-        jz .alert
         ; No share for x25519, but the client has it: it is asked for a ClientHello with
         ; one (a HelloRetryRequest, which is all of our flight this time). The connection
         ; goes on waiting for a ClientHello, and keeps, where its keys will be, the hash of
@@ -365,6 +442,7 @@ handshake:
         push 22
         pop rcx
         rep movsd
+        mov dword [rbp+C_PCACHE], 0
         and byte [rbp+C_FL2], 0xF1 ; (the window's shift and SACK permission stay)
         inc dword [rbp+C_ST]
         xchg eax, edi

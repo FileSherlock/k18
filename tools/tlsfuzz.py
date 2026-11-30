@@ -12,8 +12,9 @@ as they are, with those four things said here instead:
     the other way round. (NOSWAP=1 in front: not so, for the scripts that are about
     the groups themselves.)
   - Most offer signatures of RSA only, for a server is to sign with what the client
-    offers. We sign with ecdsa_secp256r1_sha256 whatever it offers, which every client
-    of TLS 1.3 has: here every client says so too.
+    offers. k18 has an ECDSA certificate and signs with ecdsa_secp256r1_sha256; the
+    ordinary scripts are adjusted to offer that scheme, and scripts that offer only
+    other schemes are expected to receive a handshake-failure alert.
   - A server is to send a ChangeCipherSpec record after its first handshake message,
     for middleboxes' sake. Ours comes after the ServerHello, also where a
     HelloRetryRequest went before it (docs/internals.md, "Shortcuts that remain"). So

@@ -44,6 +44,18 @@ through the local shell, with the permissions of the user running k18. Use only 
 review and trust; do not build these options from network data, pull-request text, or other
 untrusted input. Automation should use fixed, reviewed command strings.
 
+## HAProxy configuration
+
+- `python3 tools/haproxy.py -n DOMAIN -c PROXY_PEM -b ADDRESS[=WEIGHT]... [--health-path PATH] [-o FILE]`
+  generates provider-neutral HAProxy configuration; repeat `-b` for each backend. The
+  default weight is 1 (allowed range 1..256), health path is `/`, and output goes to
+  stdout unless `-o` is given. The proxy PEM must contain the public certificate chain
+  and matching private key. HAProxy redirects HTTP to HTTPS, terminates TLS, and checks
+  and balances private HTTP backends on port 80. Pack every backend image with
+  `./k18 pack ... --plain80` and deploy each separately; see docs/server.md, “Balancing
+  several servers”. The generator validates its inputs and writes configuration only;
+  it does not connect to hosts, install/reload HAProxy, or manage proxy state.
+
 ## Building
 
 - `make` assembles `src/os.asm` into `build/os.bin` and `build/disk.img` with the site
@@ -65,31 +77,19 @@ untrusted input. Automation should use fixed, reviewed command strings.
 
 ## Size
 
-`python3 tools/sizes.py build/os.lst` prints bytes per routine. The system is 14,899
-bytes with a fixed address, 15,413 with DHCP (+496 code) and 16,069 with IPv6 (+660):
+The k18 system portion of `os.bin` must be smaller than 18,000 bytes; `make` and CI
+enforce this for DHCP, fixed IPv4, and IPv6 builds. The limit excludes packed site content,
+which is variable, and the bootable disk wrapper.
 
-| Part (of 14,899) | Bytes |
-|---|---|
-| boot, clock calibration, page tables, driver, other processors | 2,710 |
-| network, with the timers | 4,310 |
-| requests and the forms of a file | 740 |
-| TLS handshake and key schedule | 1,650 |
-| SHA-256 | 440 |
-| curves, with their programs and constants | 3,830 |
-| cipher | 1,000 |
-| certificate | 230 |
-
-This includes the `HOT` padding (docs/internals.md): 74 bytes with a fixed address, 92
-with DHCP, 88 with IPv6.
-
-What features cost: segments that stay inside the client's window, and a client that
-reads again served at once 54 (of them the segment size by a SYN's window 11, an ack
-that repeats from further on 11); checking whose segment a segment is 26; zeroing
-what loaders left in executable memory 7; our ChangeCipherSpec 10; the 400 without Host 38; audit items
-4-7, 11 and 13 together 55; the inversion's addition chain 97; faster field add,
-subtract, squaring and one-limb multiply 352; the ladder's swap in 16-byte registers
-32; the ladder step as calls 347; one-limb-product Montgomery rounds for P-256 50; a
-table lookup in registers 0; making only code executable 0.
+`python3 tools/sizes.py build/os.lst` prints bytes per routine. In the default one-file
+`www/` example, the release-assurance build measured system sizes of 17,236 bytes with
+DHCP, 16,754 with fixed IPv4, and 17,924 with IPv6. Generated certificate lengths vary
+slightly. These figures include the generated identity and path metadata; packed file
+bytes are excluded. Larger site path tables add system bytes, so the build checks the
+18,000-byte ceiling for each site and configuration. The certificate chain also counts
+toward that limit; check the exact `CERT` and `IP6` combination before deployment because
+a larger chain can make an otherwise valid build exceed the cap. The IPv6 measurement had
+76 bytes of headroom and generally requires a compact certificate.
 
 ## Reproducible builds
 
@@ -272,18 +272,32 @@ Host, requests in pieces or over 4 KB, half-closes, clients that disappear.
 
 - `make test`: the asm crypto (`-DHOST`, `test/test_asm.c`, `test/test_crypto.py`)
   against pyca/cryptography and against the model, then `tools/ec.py` itself.
+- `make B=build build/test_csum`: checksum routine vs. a byte-wise reference for lengths 1–2048,
+  including odd padded tails and carry wraparound. The checksum helper is included in the
+  host test object only; its production instructions stay at their original include site.
 - `make bench`: the same object timed natively, down to one multiplication and one
-  record.
+  record, plus 20-byte, 32-byte, and 1,460-byte checksum inputs. These are isolated timings,
+  not a network-throughput promise; no noisy threshold is used in CI.
 
 ## Benchmarks
 
-- `tools/bench.c` (`gcc -O2 -o build/bench tools/bench.c -lssl -lcrypto`): P processes
+- `tools/bench.c` (`gcc -O2 -o build/bench tools/bench.c tools/bench_request.c -lssl -lcrypto`): P processes
   with W connections each, for T seconds; each connects, handshakes, fetches `KA` times,
   is reset and made again. `DST=ip:port`, `PLAIN=1`, `KA=1000000` for kept connections,
   `SUITES`, `KEX` (`'*X25519MLKEM768:*X25519'` is a browser's ClientHello), `CA=file`
-  to verify, `TIMEOUT` (10 s). Prints rates, errors, timeouts and latency percentiles.
+  to verify, `TIMEOUT` (10 s). `BENCH_METHOD=HEAD`, `BENCH_PATH=/docs/`, and
+  `BENCH_HEADERS='Accept-Encoding: gzip\nIf-None-Match: "tag"'` select the request;
+  the default is `GET /`. Prints rates, errors, timeouts and latency percentiles.
 - `bench/run.sh IP`, `bench/files.sh IP [all]`, `bench/busy.sh IP ENV...` (with a
   `DEBUG=2` image), `bench/hold.sh`: see bench/README.md.
+- For a repeatable end-to-end comparison, build both revisions on the same x86-64 host and
+  run `bench/compare.sh BASELINE_SHA CANDIDATE_SHA`. For a live backend, `bench/run.sh IP`
+  profiles new TLS handshakes and kept-connection HTTP/TLS at several connection counts;
+  use a separate nearby load generator and server to avoid measuring contention on one host.
+- CI and release assurance share exact direct package versions in
+  `.github/apt-packages.env`. This pins the named tool packages, while GitHub's hosted runner
+  image and transitive apt dependencies can still change. Refresh the pins deliberately
+  when updating the runner; do not treat this as a fully hermetic build.
 - `tools/load.py` (through slirp, `PORT=`): `hold N`, `burst K`, `seq N`, `ka N`. Start a
   VM first: `source tools/vm.sh; boot` with `B`, `PORT` and `IMG=$B/os.bin` set.
 

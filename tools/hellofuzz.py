@@ -111,12 +111,165 @@ def wrong_extension_vector(rec, delta):
     return bytes(packet)
 
 
+def remove_extension(rec, wanted):
+    """Remove one ClientHello extension and repair the enclosing lengths."""
+    packet = bytearray(rec)
+    msg = packet[5:]
+    at = 4 + 2 + 32
+    at += 1 + msg[at]
+    suites = int.from_bytes(msg[at:at + 2], "big")
+    at += 2 + suites
+    at += 1 + msg[at]
+    ext_len_at = at
+    end = at + 2 + int.from_bytes(msg[at:at + 2], "big")
+    at += 2
+    while at < end:
+        kind = int.from_bytes(msg[at:at + 2], "big")
+        size = int.from_bytes(msg[at + 2:at + 4], "big")
+        nxt = at + 4 + size
+        if kind == wanted:
+            del packet[5 + at:5 + nxt]
+            msg_len = len(packet) - 9
+            packet[6:9] = msg_len.to_bytes(3, "big")
+            ext_len = end - (ext_len_at + 2) - (nxt - at)
+            packet[5 + ext_len_at:7 + ext_len_at] = ext_len.to_bytes(2, "big")
+            packet[3:5] = (len(packet) - 5).to_bytes(2, "big")
+            return bytes(packet)
+        at = nxt
+    raise ValueError("ClientHello does not contain extension %d" % wanted)
+
+
+def alter_signature_offer(rec, malformed=False):
+    """Make signature_algorithms malformed or remove the server's ECDSA scheme."""
+    packet = bytearray(rec)
+    msg = packet[5:]
+    at = 4 + 2 + 32
+    at += 1 + msg[at]
+    suites = int.from_bytes(msg[at:at + 2], "big")
+    at += 2 + suites
+    at += 1 + msg[at]
+    end = at + 2 + int.from_bytes(msg[at:at + 2], "big")
+    at += 2
+    while at < end:
+        kind = int.from_bytes(msg[at:at + 2], "big")
+        size = int.from_bytes(msg[at + 2:at + 4], "big")
+        if kind == 13:
+            vector_at = 5 + at + 4
+            if malformed:
+                vector_len = int.from_bytes(packet[vector_at:vector_at + 2], "big")
+                packet[vector_at:vector_at + 2] = (vector_len - 1).to_bytes(2, "big")
+            else:
+                schemes = range(vector_at + 2, vector_at + size, 2)
+                changed = 0
+                for pos in schemes:
+                    if packet[pos:pos + 2] == b"\x04\x03":
+                        packet[pos:pos + 2] = b"\x04\x01"
+                        changed += 1
+                if not changed:
+                    raise ValueError("ClientHello does not offer ecdsa_secp256r1_sha256")
+            return bytes(packet)
+        at += 4 + size
+    raise ValueError("ClientHello does not contain signature_algorithms")
+
+
+def corrupt_extension_vector(rec, wanted):
+    """Change a two-byte vector length without changing its extension boundary."""
+    packet = bytearray(rec)
+    msg = packet[5:]
+    at = 4 + 2 + 32
+    at += 1 + msg[at]
+    suites = int.from_bytes(msg[at:at + 2], "big")
+    at += 2 + suites
+    at += 1 + msg[at]
+    end = at + 2 + int.from_bytes(msg[at:at + 2], "big")
+    at += 2
+    while at < end:
+        kind = int.from_bytes(msg[at:at + 2], "big")
+        size = int.from_bytes(msg[at + 2:at + 4], "big")
+        if kind == wanted:
+            vector_at = 5 + at + 4
+            vector_len = int.from_bytes(packet[vector_at:vector_at + 2], "big")
+            packet[vector_at:vector_at + 2] = (vector_len + 1).to_bytes(2, "big")
+            return bytes(packet)
+        at += 4 + size
+    raise ValueError("ClientHello does not contain extension %d" % wanted)
+
+
+def shorten_x25519_share(rec):
+    """Make the X25519 key_exchange length invalid without changing its vector."""
+    packet = bytearray(rec)
+    msg = packet[5:]
+    at = 4 + 2 + 32
+    at += 1 + msg[at]
+    suites = int.from_bytes(msg[at:at + 2], "big")
+    at += 2 + suites
+    at += 1 + msg[at]
+    end = at + 2 + int.from_bytes(msg[at:at + 2], "big")
+    at += 2
+    while at < end:
+        kind = int.from_bytes(msg[at:at + 2], "big")
+        size = int.from_bytes(msg[at + 2:at + 4], "big")
+        if kind == 51:
+            entry = at + 6
+            while entry + 4 <= at + 4 + size:
+                group = int.from_bytes(msg[entry:entry + 2], "big")
+                key_len = int.from_bytes(msg[entry + 2:entry + 4], "big")
+                if group == 29:
+                    packet[5 + entry + 2:5 + entry + 4] = (key_len - 1).to_bytes(2, "big")
+                    return bytes(packet)
+                entry += 4 + key_len
+        at += 4 + size
+    raise ValueError("ClientHello has no X25519 key share")
+
+
+def duplicate_extension(rec, wanted):
+    """Duplicate one ClientHello extension and repair enclosing lengths."""
+    packet = bytearray(rec)
+    msg = packet[5:]
+    at = 4 + 2 + 32
+    at += 1 + msg[at]
+    suites = int.from_bytes(msg[at:at + 2], "big")
+    at += 2 + suites
+    at += 1 + msg[at]
+    ext_len_at = at
+    end = at + 2 + int.from_bytes(msg[at:at + 2], "big")
+    at += 2
+    while at < end:
+        kind = int.from_bytes(msg[at:at + 2], "big")
+        size = int.from_bytes(msg[at + 2:at + 4], "big")
+        nxt = at + 4 + size
+        if kind == wanted:
+            extension = packet[5 + at:5 + nxt]
+            packet[5 + nxt:5 + nxt] = extension
+            packet[6:9] = (len(packet) - 9).to_bytes(3, "big")
+            packet[5 + ext_len_at:7 + ext_len_at] = (end - ext_len_at - 2 + len(extension)).to_bytes(2, "big")
+            packet[3:5] = (len(packet) - 5).to_bytes(2, "big")
+            return bytes(packet)
+        at = nxt
+    raise ValueError("ClientHello does not contain extension %d" % wanted)
+
+
 def accepts_bad_extension_vector(rec, delta):
     """Whether the server sends a ServerHello for a malformed extension vector."""
     s = socket.create_connection((HOST, PORT), timeout=5, source_address=(SRC, 0))
     s.settimeout(1)
     try:
         s.sendall(wrong_extension_vector(rec, delta))
+        try:
+            reply = s.recv(8192)
+        except socket.timeout:
+            reply = b""
+        return reply.startswith(b"\x16"), reply
+    finally:
+        s.close()
+
+
+def accepts_bad_offer(rec):
+    """Whether the server sends a ServerHello for a malformed or unsupported offer."""
+    s = socket.create_connection((HOST, PORT), timeout=5, source_address=(SRC, 0))
+    s.settimeout(1)
+    try:
+        s.sendall(rec)
         try:
             reply = s.recv(8192)
         except socket.timeout:
@@ -142,6 +295,51 @@ def main():
             return 1
         print("ok: extensions length %+d byte(s): no ServerHello (%s)" %
               (delta, "alert" if reply.startswith(b"\x15") else "closed or ignored"), flush=True)
+    accepted, reply = accepts_bad_offer(alter_signature_offer(base[0], malformed=True))
+    accepted_unsupported, reply_unsupported = accepts_bad_offer(alter_signature_offer(base[0]))
+    accepted_missing, reply_missing = accepts_bad_offer(remove_extension(base[0], 13))
+    if accepted:
+        print("FAIL: accepted a ClientHello with a malformed signature_algorithms vector")
+        return 1
+    if accepted_unsupported:
+        print("FAIL: accepted a ClientHello without ecdsa_secp256r1_sha256")
+        return 1
+    if accepted_missing:
+        print("FAIL: accepted a ClientHello without signature_algorithms")
+        return 1
+    print("ok: malformed signature_algorithms vector: no ServerHello (%s)" %
+          ("alert" if reply.startswith(b"\x15") else "closed or ignored"), flush=True)
+    print("ok: unsupported signature scheme: no ServerHello (%s)" %
+          ("alert" if reply_unsupported.startswith(b"\x15") else "closed or ignored"), flush=True)
+    print("ok: missing signature_algorithms: no ServerHello (%s)" %
+          ("alert" if reply_missing.startswith(b"\x15") else "closed or ignored"), flush=True)
+    accepted, reply = accepts_bad_offer(remove_extension(base[0], 10))
+    if accepted:
+        print("FAIL: accepted a ClientHello without supported_groups")
+        return 1
+    print("ok: missing supported_groups: no ServerHello (%s)" %
+          ("alert" if reply.startswith(b"\x15") else "closed or ignored"), flush=True)
+    for extension, name in ((10, "supported_groups"), (51, "key_share")):
+        accepted, reply = accepts_bad_offer(corrupt_extension_vector(base[0], extension))
+        if accepted:
+            print("FAIL: accepted a ClientHello with a malformed %s vector" % name)
+            return 1
+        print("ok: malformed %s vector: no ServerHello (%s)" %
+              (name, "alert" if reply.startswith(b"\x15") else "closed or ignored"), flush=True)
+    accepted, reply = accepts_bad_offer(shorten_x25519_share(base[0]))
+    if accepted:
+        print("FAIL: accepted an X25519 key share with a non-32-byte key")
+        return 1
+    print("ok: invalid X25519 key length: no ServerHello (%s)" %
+          ("alert" if reply.startswith(b"\x15") else "closed or ignored"), flush=True)
+    for extension, name in ((43, "supported_versions"), (10, "supported_groups"),
+                            (13, "signature_algorithms"), (51, "key_share")):
+        accepted, reply = accepts_bad_offer(duplicate_extension(base[0], extension))
+        if accepted:
+            print("FAIL: accepted duplicate %s extensions" % name)
+            return 1
+        print("ok: duplicate %s extensions: no ServerHello (%s)" %
+              (name, "alert" if reply.startswith(b"\x15") else "closed or ignored"), flush=True)
     said = collections.Counter()
     t0 = time.time()
     for i in range(N):

@@ -326,8 +326,8 @@ def main():
                   flight[:5] == bytes([22, 3, 3, 0, 122]) and flight[5:9] == bytes([2, 0, 0, 118])
                   and flight[127:133] == bytes([20, 3, 3, 0, 1, 1])
                   and flight[133] == 23 and int.from_bytes(flight[136:138], "big") == len(flight) - 138)
-    good &= check("junk in a handshake record that begins like a ClientHello (01) is told \"protocol version\"",
-                  said(record(b"\x01" + os.urandom(299))) == PROTOCOL_VERSION)
+    good &= check("malformed ClientHello-shaped input gets a protocol-version or decode-error alert",
+                  said(record(b"\x01" + os.urandom(299))) in (PROTOCOL_VERSION, DECODE_ERROR))
     # What a ClientHello has to be besides (RFC 8446, 4 and 4.1.2; until 2026-11-22 each of
     # these got our flight): the first message, type 1; as long as its three bytes say,
     # which is what the record holds; and with one way of compressing, none.

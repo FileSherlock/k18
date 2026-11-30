@@ -27,12 +27,21 @@ machine: the key is made where `k18` runs and is stored only on the server's dis
 the site; it is not enabled here. This repository's `.github/workflows/ci.yml` builds and
 tests k18 on pushes and pull requests.
 [docs/server.md](docs/server.md) covers hosts.
+[docs/operations.md](docs/operations.md) covers deployment boundaries, recovery, and release evidence.
+
+To balance several k18 servers, put HAProxy on the public network edge and generate
+its configuration with `tools/haproxy.py`. The proxy owns the public TLS certificate;
+backends serve private HTTP on port 80 and must be packed with `--plain80`. See
+[docs/server.md](docs/server.md#balancing-several-servers) for setup and network rules.
 
 ## What you get
 
-- **Small.** The system is 15,413 bytes (14,899 with a fixed address, 16,069 with
-  IPv6). The image is that plus your files, each stored as the response it is sent as,
-  with gzip and brotli versions where they are smaller.
+- **Small.** A release-assurance build with the one-file `www/` site measured system
+  portions of 17,236 bytes with DHCP, 16,754 with fixed IPv4, and 17,924 with IPv6.
+  Generated certificate lengths vary slightly; each build enforces the strict 18,000-byte
+  system limit. Larger path tables and certificate chains use more of that space. The
+  image then adds your files, each stored as the response it is sent as, with gzip and
+  brotli versions where they are smaller.
 - **Nothing to break into.** No kernel, shell, file system, user accounts, login or
   outgoing connections. The only parsers are for a TLS record and a request line. Only
   code is executable: no executable page holds a constant, the key, a certificate or
@@ -88,7 +97,7 @@ tools/sitetest.sh    # that site alone: every path, every kind of client
 unshare -Urn ./tap.sh ./taprunc.sh 2000 1024 4   # 8,000 connections from 4 source IPs
 gcc -O2 -o build/rawc tools/rawc.c
 unshare -Urn ./tap.sh build/rawc 1000000         # a million plain connections, raw packets
-gcc -O2 -o build/bench tools/bench.c -lssl -lcrypto   # the benchmark client
+gcc -O2 -o build/bench tools/bench.c tools/bench_request.c -lssl -lcrypto   # the benchmark client
 ```
 
 By hand:

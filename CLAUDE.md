@@ -48,10 +48,11 @@ when needed:
 - Tests run on 1 and 2 processors.
 
 ## Where it stands
-- The system is 15,413 bytes. It asks for its address by DHCP; built with one (`IP=`,
-  `-i`) it has no DHCP client and is 14,899. With an IPv6 address as well (`IP6=`, `-6`:
-  it has to be told one) it is 16,069. (Between 74 and 92 of those bytes are padding
-  in front of the hot routines, which goes by what lies before them: `HOT`.)
+- The system portion must stay below 18,000 bytes (packed site response bytes excluded;
+  `make` and release CI enforce it). A release-assurance build with the one-file `www/`
+  site measured 17,236 bytes with DHCP, 16,754 with fixed IPv4, and 17,924 with IPv6.
+  Generated certificate lengths vary slightly. Larger site path tables and certificate
+  chains add system bytes and are checked per build.
 - It boots from BIOS, UEFI (`src/efi.asm`: 2,048 bytes of the disk, none of the
   system; tested with OVMF in QEMU, on no host yet) or GRUB, uses all the RAM and up to 4 processors,
   modern virtio-net, and serves GET and HEAD by path with compressed forms, ETag and
@@ -126,7 +127,7 @@ Don't change the source or a test script while a suite runs.
   minutes: a machine that is made up; what a host does is not seen there).
 - After touching `tools/gen.py`, `tools/pack.py`, `tools/made.py` or the Makefile:
   `tools/repro.sh` (seconds).
-- After anything else: `tools/suite.sh` (87 runs, twenty minutes). Also with `SMP=1`
+- After anything else: `tools/suite.sh` (86 runs, twenty minutes). Also with `SMP=1`
   after touching what processors share or how the machine starts.
 - After touching boot or the polling loops: `measure.sh` with `DEBUG=1` and `LIFE=`
   images too (`DEBUG=1` fails at port 80's page: its page is the counters).

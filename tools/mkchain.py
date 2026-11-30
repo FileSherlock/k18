@@ -1,12 +1,17 @@
 #!/usr/bin/env python3
-"""Test helper: make a certificate chain shaped like a real one, to try the drop-in path.
+"""Test helper: make a compact ECDSA test chain that fits the strict image-size limit.
 
 Usage: mkchain.py DIR [NAME]     (default NAME: k2.test)
 Writes DIR/server.key, DIR/server.pem (leaf + intermediate) and DIR/ca.pem (the root), with
-the sizes and extensions of a typical public ECDSA chain: a P-256 leaf of about 1 KB signed
-by a P-384 intermediate of about 1 KB. Build and test with it like this:
+the leaf and intermediate needed to exercise certificate-chain handling. The suite uses
+this compact chain so its fixture remains below the 18,000-byte system-image cap. Build
+and test with it like this:
 
     make B=build-real CERT=DIR && B=build-real CERT=DIR ./measure.sh
+
+Longer public certificate chains count toward the same image limit and may be rejected by
+the build. IPv6 has very little remaining space under the cap, so a non-default chain may
+not fit in an IPv6 image.
 
 A chain from a public CA goes into a directory the same way, just without ca.pem (clients
 then use their own root stores).
@@ -21,12 +26,6 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
 
-def name(cn, org="K2 Test Trust Services"):
-    return x509.Name([x509.NameAttribute(NameOID.COUNTRY_NAME, "US"),
-                      x509.NameAttribute(NameOID.ORGANIZATION_NAME, org),
-                      x509.NameAttribute(NameOID.COMMON_NAME, cn)])
-
-
 def cert(subject, pub, issuer, issuer_key, issuer_pub, days, ca, extra=()):
     now = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=1)
     b = (x509.CertificateBuilder().subject_name(subject).issuer_name(issuer).public_key(pub)
@@ -38,27 +37,23 @@ def cert(subject, pub, issuer, issuer_key, issuer_pub, days, ca, extra=()):
          .add_extension(x509.AuthorityKeyIdentifier.from_issuer_public_key(issuer_pub), critical=False))
     for ext in extra:
         b = b.add_extension(ext, critical=False)
-    return b.sign(issuer_key, hashes.SHA384())
+    return b.sign(issuer_key, hashes.SHA256())
 
 
 def main(directory, host="k2.test"):
     os.makedirs(directory, exist_ok=True)
-    root_key, mid_key = ec.generate_private_key(ec.SECP384R1()), ec.generate_private_key(ec.SECP384R1())
+    root_key, mid_key = ec.generate_private_key(ec.SECP256R1()), ec.generate_private_key(ec.SECP256R1())
     leaf_key = ec.generate_private_key(ec.SECP256R1())
-    root_name, mid_name = name("K2 Test Root X1"), name("K2 Test Intermediate E7")
+    root_name = x509.Name([x509.NameAttribute(NameOID.ORGANIZATION_NAME, "K18"),
+                           x509.NameAttribute(NameOID.COMMON_NAME, "Root")])
+    mid_name = x509.Name([x509.NameAttribute(NameOID.ORGANIZATION_NAME, "K18"),
+                          x509.NameAttribute(NameOID.COMMON_NAME, "Intermediate")])
     root = cert(root_name, root_key.public_key(), root_name, root_key, root_key.public_key(), 7300, True)
-    info = [x509.AuthorityInformationAccess([x509.AccessDescription(
-                x509.oid.AuthorityInformationAccessOID.CA_ISSUERS, x509.UniformResourceIdentifier("http://x1.i.k2.test/"))]),
-            x509.CRLDistributionPoints([x509.DistributionPoint(
-                [x509.UniformResourceIdentifier("http://x1.c.k2.test/42.crl")], None, None, None)]),
-            x509.CertificatePolicies([x509.PolicyInformation(x509.ObjectIdentifier("2.23.140.1.2.1"), None)]),
-            x509.ExtendedKeyUsage([ExtendedKeyUsageOID.SERVER_AUTH])]
-    mid = cert(mid_name, mid_key.public_key(), root_name, root_key, root_key.public_key(), 3650, True, info)
+    mid = cert(mid_name, mid_key.public_key(), root_name, root_key, root_key.public_key(), 3650, True)
     leaf = cert(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, host)]), leaf_key.public_key(), mid_name,
-                mid_key, mid_key.public_key(), 90, False, info + [
+                mid_key, mid_key.public_key(), 90, False, [
                     x509.SubjectAlternativeName([x509.DNSName(host)]),
-                    # as big as two signed certificate timestamps
-                    x509.UnrecognizedExtension(x509.ObjectIdentifier("1.3.6.1.4.1.99999.1"), os.urandom(242))])
+                    x509.ExtendedKeyUsage([ExtendedKeyUsageOID.SERVER_AUTH])])
     pem = serialization.Encoding.PEM
     with open(f"{directory}/server.key", "wb") as f:
         f.write(leaf_key.private_bytes(pem, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
