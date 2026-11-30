@@ -462,7 +462,7 @@ DBG     equ BSS + 0x0F500
 BITS 64
         section .text align=32
         global sha256, hmac, expand, seal, seal_prime, seal_cached, shaconst, echost, xdh, sign
-        global E, REGS
+        global E, REGS, csum
 %else
         org 0x100000 + DELTA
 BITS 32
@@ -516,6 +516,7 @@ shaconst:
 %ifdef HOST
         popad
         ret
+%include "csum.asm"
 %else
 %include "setup.asm"        ; `start`, on: what keys begin with, the card, the other processors
 

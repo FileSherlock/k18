@@ -49,6 +49,7 @@ import hashlib
 import json
 import mimetypes
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -232,6 +233,27 @@ def read_site_file(root_fd, rel):
             os.close(file_fd)
 
 
+def response_headers(raw):
+    """Parse and validate user-supplied response headers."""
+    token = re.compile(r"^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
+    managed = {"connection", "content-length", "keep-alive", "proxy-connection",
+               "te", "trailer", "transfer-encoding", "upgrade"}
+    result = []
+    for line in raw.replace(";;", "\n").split("\n"):
+        if not line.strip():
+            continue
+        line = line.strip(" \t")
+        name, sep, value = line.partition(":")
+        if not sep or not token.fullmatch(name):
+            sys.exit("pack.py: invalid HEADERS entry (expected a valid field name and colon)")
+        if name.lower() in managed:
+            sys.exit("pack.py: HEADERS field %s is managed by k18" % name)
+        if any(not (c == "\t" or 0x20 <= ord(c) <= 0x7e) for c in value):
+            sys.exit("pack.py: invalid HEADERS entry (control or non-ASCII character)")
+        result.append((name + ":" + value).encode("ascii"))
+    return result
+
+
 def main(site, out):
     env = os.environ.get
     cache, hsts = env("CACHE", "600"), env("HSTS", "")
@@ -241,7 +263,7 @@ def main(site, out):
     if hsts:
         common.append(b"Strict-Transport-Security: max-age=%d" % int(hsts))
     common.append(b"X-Content-Type-Options: nosniff")
-    common += [line.strip().encode() for line in env("HEADERS", "").replace(";;", "\n").split("\n") if line.strip()]
+    common += response_headers(env("HEADERS", ""))
     kept = [h for h in common[1:] if not h.startswith(b"Cache-Control:")]      # for the page that says 404
     strict = [h for h in common if h.startswith(b"Strict-Transport-Security:")]  # for answers without a body
 

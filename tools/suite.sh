@@ -50,16 +50,16 @@ T[churn_idle]='B=build-small-idle unshare -Urn ./tap.sh python3 tools/churn.py 6
 # a connection that has long been quiet gives way when there is no room, and only then
 # (an image in which "long" is two minutes; three minutes)
 T[idle]='B=build-small-idle1 unshare -Urn ./tap.sh python3 tools/idletest.py'
-T[real_measure]='B=build-real CERT=cert-real PORT=8463 ./measure.sh'
-T[real_loss3]="B=build-real LOSS=3 $TLS"
-T[real_mtu300_loss3]="B=build-real MTU=300 LOSS=3 $TLS"
-T[real_reorder]="B=build-real REORDER=25 $TLS"
+T[real_measure]='B=build-real CERT=build-cert-suite PORT=8463 ./measure.sh'
+T[real_loss3]="B=build-real CERT=build-cert-suite MTU=600 LOSS=3 $TLS"
+T[real_mtu300_loss3]="B=build-real CERT=build-cert-suite MTU=300 LOSS=3 $TLS"
+T[real_reorder]="B=build-real CERT=build-cert-suite MTU=600 REORDER=25 $TLS"
 # clients that have to be asked for an x25519 key share (HelloRetryRequest)
 T[hrr]="KEX=P-256:X25519 $TLS"
 T[hrr_loss3]="KEX=P-256:X25519 LOSS=3 $TLS"
 T[hrr_mtu300_loss3]="KEX=P-256:X25519 MTU=300 LOSS=3 $TLS"
 T[hrr_reorder]="KEX=P-256:X25519 REORDER=25 $TLS"
-T[real_hrr_loss3]="KEX=P-256:X25519 B=build-real LOSS=3 $TLS"
+T[real_hrr_loss3]="KEX=P-256:X25519 B=build-real CERT=build-cert-suite MTU=600 LOSS=3 $TLS"
 # an image as for a real site: a DNS name, port 80 redirects, HSTS
 REDIR='B=build-redir CERT=cert-redir NAME=k18.test P80=redirect HSTS=63072000'
 T[redirect]="$REDIR PORT=8473 ./measure.sh"
@@ -72,8 +72,8 @@ T[tls_isn31]="B=build-isn31 unshare -Urn ./tap.sh ./taprunc.sh 8000 1024 4"
 T[tls_isn32]="B=build-isn32 unshare -Urn ./tap.sh ./taprunc.sh 8000 1024 4"
 T[tls_isn31_loss3]="B=build-isn31 LOSS=3 $TLS"
 T[plain_isn32_loss3]='B=build-isn32 PLAIN=1 INFLIGHT=64 LOSS=3 unshare -Urn ./tap.sh ./taprunc.sh 4000 1024 4'
-T[real_isn31_loss3]="B=build-real-isn31 LOSS=3 $TLS"
-T[real_isn32_reorder]="B=build-real-isn32 REORDER=25 $TLS"
+T[real_isn31_loss3]="B=build-real-isn31 CERT=build-cert-suite MTU=600 LOSS=3 $TLS"
+T[real_isn32_reorder]="B=build-real-isn32 CERT=build-cert-suite MTU=600 REORDER=25 $TLS"
 SITE='NOBUILD=1 unshare -Urn tools/sitetest.sh tap'
 T[site_wrap31]="B=build-wrap31 $SITE"
 T[site_wrap32]="B=build-wrap32 $SITE"
@@ -125,8 +125,6 @@ T[tls6_mtu1280_loss3]="B=build-v6 V6=1 MTU=1280 LOSS=3 $TLS"
 T[tls6_reorder]="B=build-v6 V6=1 REORDER=25 $TLS"
 T[plain6]='B=build-v6 V6=1 PLAIN=1 INFLIGHT=64 unshare -Urn ./tap.sh ./taprunc.sh 4000 1024 4'
 T[plain6_loss3]='B=build-v6 V6=1 PLAIN=1 INFLIGHT=64 LOSS=3 unshare -Urn ./tap.sh ./taprunc.sh 4000 1024 4'
-T[real6_loss3]="B=build-real6 V6=1 LOSS=3 $TLS"
-T[real6_reorder]="B=build-real6 V6=1 REORDER=25 $TLS"
 T[hrr6_loss3]="KEX=P-256:X25519 B=build-v6 V6=1 LOSS=3 $TLS"
 T[small6]='B=build-small6 V6=1 unshare -Urn ./tap.sh ./taprunc.sh 150 1024 4'
 T[site6]="V6=1 B=build-site6 $SITE"
@@ -162,23 +160,25 @@ ORDER="measure measure_tcg measure_efi browsers tls tls_loss3 tls_mtu300_loss3 t
   plain_isn32_loss3 real_isn31_loss3 real_isn32_reorder site_wrap31 site_wrap32 site_wrap31_loss3
   site_wrap32_loss3 site_keylife site_gone race1 race2 race3 cpus3 tlsfuzz hellofuzz rawframes ack dhcp dhcp_smp4 dhcp_dnsmasq
   static_measure static_tls_loss3 static_plain v6 tls6 tls6_loss3 tls6_mtu1280_loss3 tls6_reorder plain6 plain6_loss3
-  real6_loss3 real6_reorder hrr6_loss3 small6 site6 site6_reorder v6_tls4_loss3 k18 host wx site site_efi site_tap site_loss3 site_mtu600_loss3
+  hrr6_loss3 small6 site6 site6_reorder v6_tls4_loss3 k18 host wx site site_efi site_tap site_loss3 site_mtu600_loss3
   site_reorder
   site_notso_loss3 site6_loss3 site4_v6_loss3 bneck rtt repro"
 
 # the images and clients first (not in parallel)
-[[ -f cert-real/server.pem ]] || python3 tools/mkchain.py cert-real >/dev/null || exit 1
+CERT_SUITE=build-cert-suite
+( umask 077; python3 tools/mkchain.py "$CERT_SUITE" >/dev/null ) || exit 1
 make -s all >/dev/null || { echo "BUILD FAILED"; exit 1; }
 make -s B=build-small CAP=1024 >/dev/null || { echo "BUILD FAILED (small)"; exit 1; }
 make -s B=build-small-idle CAP=1024 IDLE=0 >/dev/null || { echo "BUILD FAILED (small-idle)"; exit 1; }
 make -s B=build-small-idle1 CAP=1024 IDLE=1 >/dev/null || { echo "BUILD FAILED (small-idle1)"; exit 1; }
-make -s B=build-real CERT=cert-real >/dev/null || { echo "BUILD FAILED (real)"; exit 1; }
+make -s B=build-real CERT=$CERT_SUITE >/dev/null || { echo "BUILD FAILED (real certificate fixture)"; exit 1; }
 make -s B=build-static IP=10.0.2.15 >/dev/null || { echo "BUILD FAILED (static)"; exit 1; }
-make -s B=build-v6 IP6=fd00:15::15 >/dev/null && make -s B=build-real6 CERT=cert-real IP6=fd00:15::15 >/dev/null &&
-  make -s B=build-small6 CAP=1024 IP6=fd00:15::15 >/dev/null || { echo "BUILD FAILED (IPv6)"; exit 1; }
+make -s B=build-v6 IP6=fd00:15::15 >/dev/null && make -s B=build-small6 CAP=1024 IP6=fd00:15::15 >/dev/null || { echo "BUILD FAILED (IPv6)"; exit 1; }
+T[real6_size_rejected]="out=\$(make -s B=build-real6-captest CERT=$CERT_SUITE IP6=fd00:15::15 2>&1); rc=\$?; [[ \$rc != 0 && \$out == *'k18: system is '* && \$out == *'must be smaller than 18000'* ]]"
+ORDER="$ORDER real6_size_rejected"
 env $REDIR make -s >/dev/null || { echo "BUILD FAILED (redirect)"; exit 1; }
 make -s B=build-isn31 ISNTOP=0x7FF00000 >/dev/null && make -s B=build-isn32 ISNTOP=0xFFF00000 >/dev/null || { echo "BUILD FAILED (isn)"; exit 1; }
-make -s B=build-real-isn31 CERT=cert-real ISNTOP=0x7FF00000 >/dev/null && make -s B=build-real-isn32 CERT=cert-real ISNTOP=0xFFF00000 >/dev/null || { echo "BUILD FAILED (real isn)"; exit 1; }
+make -s B=build-real-isn31 CERT=$CERT_SUITE ISNTOP=0x7FF00000 >/dev/null && make -s B=build-real-isn32 CERT=$CERT_SUITE ISNTOP=0xFFF00000 >/dev/null || { echo "BUILD FAILED (real isn)"; exit 1; }
 for w in "wrap31 0x7FFF8000 17" "wrap32 0xFFFF8000 17" "wrapl31 0x7FF00000 12" "wrapl32 0xFFF00000 12"; do
   set -- $w
   mkdir -p build-$1 && python3 tools/mksite.py build-$1/www >/dev/null && make -s B=build-$1 SITE=build-$1/www ISNTOP=$2 ISNBITS=$3 >/dev/null || { echo "BUILD FAILED (wrap)"; exit 1; }
@@ -188,7 +188,7 @@ mkdir -p build-site && python3 tools/mksite.py build-site/www >/dev/null && make
 mkdir -p build-site6 && python3 tools/mksite.py build-site6/www >/dev/null && make -s B=build-site6 SITE=build-site6/www IP6=fd00:15::15 >/dev/null || { echo "BUILD FAILED (site, IPv6)"; exit 1; }
 mkdir -p build-site-notso && python3 tools/mksite.py build-site-notso/www >/dev/null && make -s B=build-site-notso SITE=build-site/www NOTSO=1 >/dev/null || { echo "BUILD FAILED (site, no TSO)"; exit 1; }
 [[ -x build/rawc && build/rawc -nt tools/rawc.c ]] || gcc -O2 -o build/rawc tools/rawc.c || exit 1
-for b in build build-real build-static build-v6 build-real6 build-small6 build-small build-small-idle build-isn31 build-isn32 build-real-isn31 build-real-isn32; do
+for b in build build-real build-static build-v6 build-small6 build-small build-small-idle build-isn31 build-isn32 build-real-isn31 build-real-isn32; do
   [[ -x $b/tapc && $b/tapc -nt tools/tapc.c ]] || gcc -O2 -o $b/tapc tools/tapc.c -lssl -lcrypto || exit 1
 done
 
@@ -196,6 +196,7 @@ verdict() {  # name, exit code -> one line
   local n=$1 rc=$2 f=$LOGS/$1.log v=FAIL note=
   case $n in
     measure*|real_measure|static_measure|redirect) grep -q '^PASS' "$f" && v=ok; note=$(grep -m1 -E '^(PASS|FAIL)' "$f");;
+    real6_size_rejected) [[ $rc == 0 ]] && v=ok; note="IPv6 plus non-default test chain is rejected by the strict image-size cap";;
     browsers) [[ $rc == 0 ]] && grep -q 'refused OK' "$f" && v=ok; note=$(tr '\n' ';' <"$f" | tail -c 120);;
     raw*|twice*) [[ $rc == 0 ]] && ! grep -q -E ' [1-9][0-9]* (reset|timed out)' "$f" && v=ok
        note=$(grep '^RAW total' "$f" | tail -1 | cut -c1-80)

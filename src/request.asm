@@ -101,7 +101,7 @@ record: pushad
         jmp .have
 .other: xor edx, edx            ; Not a request we answer. One that begins like a request
 .word:  cmp edx, ecx            ; (a method, which is any word, and a space: RFC 9110, 9.1)
-        jae .said               ; Never scan beyond the authenticated plaintext
+        jae .count              ; An incomplete word is not a request; wait for the next record
         mov al, [rsi+rdx]       ; is told so. A header's line is none: its word ends with
         inc edx                 ; A header's line is none: its word ends with
         cmp al, ':'             ; a colon. (What the record says ends before a byte 23,

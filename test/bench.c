@@ -74,6 +74,9 @@ int main(void){
     TIME("the two in turn, as a handshake", 1280, { u8 *p = pub; const u8 *q = u; ASMCALL(xdh, "+D"(p), "+S"(q)); q = z; ASMCALL(sign, "+S"(q)); });
     TIME("sha256 of 64 bytes (2 blocks)", 20000, { u8 *o = h, *mm = m; unsigned n = 64; ASMCALL(sha256, "+D"(o), "+S"(mm), "+c"(n)); });
     TIME("sha256 of 3000 bytes", 2000, { u8 *o = h, *mm = m; unsigned n = 3000; ASMCALL(sha256, "+D"(o), "+S"(mm), "+c"(n)); });
+    TIME("csum: IPv4 header (20 bytes)", 500000, { u8 *p = m; unsigned n = 20, sum = 0, discard = 0; ASMCALL(csum, "+a"(sum), "+S"(p), "+c"(n), "+d"(discard)); });
+    TIME("csum: TCP pseudo-header and header (32)", 500000, { u8 *p = m; unsigned n = 32, sum = 0, discard = 0; ASMCALL(csum, "+a"(sum), "+S"(p), "+c"(n), "+d"(discard)); });
+    TIME("csum: full-size segment (1460 bytes)", 200000, { u8 *p = m; unsigned n = 1460, sum = 0, discard = 0; ASMCALL(csum, "+a"(sum), "+S"(p), "+c"(n), "+d"(discard)); });
     static u8 hmkey[32], hmmsg[64], hmout[32];
     for(int j=0;j<32;j++)hmkey[j]=j*3+1;
     for(int j=0;j<64;j++)hmmsg[j]=j*7+3;

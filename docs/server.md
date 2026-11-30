@@ -80,6 +80,87 @@ writing fails half way, the machine stays in its rescue system and the command s
 its disk no longer identifies it, and the next try needs `--first`. Downtime is mostly
 the rescue system's boot. `tools/hosttest.sh` tests all of this on a simulated machine.
 
+## Balancing several servers
+
+Run HAProxy on a separate proxy with the public address and TLS certificate. The
+certificate and its private key belong on the proxy; the k18 backend images keep their
+own distinct certificates and private keys. The generator only writes configuration; it
+does not contact backends, install HAProxy, or change DNS, certificates, or firewall
+rules.
+
+Pack a separate image for each backend with `--plain80`, then deploy each image to its
+own server. For example, repeat the pack/deploy pair with a distinct output directory
+and certificate directory for each host:
+
+```bash
+./k18 pack site/ -n example.org -c cert-backend-1 -o build-backend-1 --plain80
+./k18 deploy BACKEND_1 build-backend-1
+./k18 pack site/ -n example.org -c cert-backend-2 -o build-backend-2 --plain80
+./k18 deploy BACKEND_2 build-backend-2
+```
+
+Generate HAProxy configuration using the public proxy PEM file (certificate chain and
+matching private key) and each backend's private address. `ADDRESS=WEIGHT` sets an
+optional weight from 1 to 256; the default is 1. The health path defaults to `/` and
+must return HTTP 200. Backend hostnames must resolve to stable private addresses. The
+generator does not emit HAProxy resolver rules, so use fixed IP addresses or configure
+DNS resolution separately in HAProxy. Use `-o` to write a file, or omit it to print
+configuration:
+
+```bash
+python3 tools/haproxy.py -n example.org -c /etc/haproxy/example.org.pem \
+  -b 10.0.0.11=2 -b 10.0.0.12 --health-path /healthz \
+  -o /etc/haproxy/k18.cfg
+```
+
+The generated front end redirects HTTP to HTTPS, terminates TLS on port 443, and
+balances requests across HTTP port 80 backends with active checks and the public Host
+header. Allow inbound backend port 80 only from the proxy's private network/address;
+do not expose backend HTTP publicly. Ensure the selected health path is a static k18
+resource that returns 200. The generator validates its inputs but does not run HAProxy's
+configuration checker or reload the service.
+
+#### Rolling updates and rollback
+
+The generator writes a static backend list; it does not drain servers or coordinate a
+fleet update. For a planned update, keep a known-good `build-*` directory and its matching
+`cert-*` directory for every backend. Keep the matching source revision and `pack.conf`
+with them. These directories contain private keys: restrict their access and keep an
+offline or otherwise protected backup.
+
+Update one backend at a time:
+
+1. Check that every other backend is healthy and that the proxy can serve the site.
+   Confirm that the new image fits the backend's disk and that its health path still
+   returns HTTP 200.
+2. Remove the backend being updated from the HAProxy configuration, validate the edited
+   configuration with the installed HAProxy (`haproxy -c -f FILE`), and gracefully
+   reload HAProxy using the host's service manager. This generated configuration has no
+   runtime control socket, so it does not provide an in-place drain command. Verify the
+   backend is out of rotation before deploying; keep enough healthy backends to carry
+   expected traffic.
+3. Pack and deploy the new image to that backend with its own output and certificate
+   directories. Check the backend's private health URL and fetch the public site through
+   the proxy. Watch the proxy's health checks and available host/proxy logs for at least
+   one normal monitoring interval before proceeding to another backend.
+4. Add the backend back to the generated configuration, validate it, gracefully reload,
+   and confirm it is healthy and receiving traffic. Repeat for the next backend.
+
+Stop the rollout if any remaining backend becomes unhealthy, the updated server fails
+its direct health check, or the public fetch fails. Keep the failed backend out of
+rotation while investigating. To roll back, deploy that backend's saved image using the
+matching saved certificate/key directory, then repeat the direct and public health
+checks before adding it back.
+
+`k18 deploy` writes the raw disk image; it does not retain an on-server rollback image.
+The saved image and its identity files must therefore be available to the operator. A
+rollback after rotating a backend certificate may no longer pass k18's machine-identity
+check with the old certificate. In that case, do not use `--first` as a routine shortcut:
+it skips that identity proof and relies on the operator's network route to identify the
+machine. Verify the host through a trusted out-of-band method before choosing that path.
+For a single backend, expect downtime during its reboot; rolling updates avoid a site-wide
+outage only when the remaining backends have enough capacity.
+
 ### Hosts
 The image needs a BIOS that boots the disk's first sector, or UEFI firmware that starts
 unsigned code; a virtio network card; an IPv4 address by DHCP (or `-i`); a processor as
@@ -219,7 +300,8 @@ and ssh back in 25 s. HOST is its address, NAME what the host calls it.
 ## The certificate (`tools/gen.py`, `cert/`)
 - `cert/server.key` (ECDSA P-256) and `cert/server.pem` (leaf, then intermediates) are
   the identity built into the image. To use a certificate from elsewhere, put those two
-  files there (and no `ca.pem`); `tools/mkchain.py DIR` makes a realistic test chain.
+  files there (and no `ca.pem`); `tools/mkchain.py DIR` makes a compact test chain for
+  exercising certificate loading and verification.
 - If they are missing, gen.py makes a 210-byte leaf for `NAME` (default 127.0.0.1; an
   IP address or DNS name; plus the names in `SAN`, 2 bytes and its length each) and its
   CA, `cert/ca.pem`. There is no CA key: the leaf's signature is fixed first (r = 5,
@@ -230,8 +312,12 @@ and ssh back in 25 s. HOST is its address, NAME what the host calls it.
   tap; also where port 80 redirects): `NAME` if the certificate covers it, else the
   certificate's first name. Not the first name alone, because Let's Encrypt sorts a
   certificate's names: it would pick `api.example.org` over `example.org`.
-- A chain over ~1.1 KB makes the handshake reply longer than one TCP segment
-  (`tools/mkchain.py cert-real`, `make B=build-real CERT=cert-real`: a flight of 1,909
-  bytes; run the loss and reorder tests with it after touching `.resend` or
-  `tcp_send`). A handshake buffer is 4 KiB, or the next power of two that holds the
-  chain.
+- Certificate bytes are part of the system image and count against its strict
+  18,000-byte limit. A large public chain, especially with IPv6 enabled, can make a build
+  exceed that limit; the build rejects it. Check the size using the exact certificate
+  chain and address configuration intended for deployment.
+- `tools/suite.sh` makes its own compact test chain in the ignored `build-cert-suite/`
+  directory. It never uses or replaces `cert-real/`. The suite lowers the TAP MTU to 600
+  bytes for chain loss and reorder cases so the handshake flight still spans segments.
+  IPv6 network tests use the default small certificate because the IPv6 image has little
+  room left under the size cap.

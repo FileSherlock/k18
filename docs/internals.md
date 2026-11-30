@@ -379,7 +379,8 @@ The old way, and what both ways share:
     does not match the record
   - "illegal parameter": compression methods other than just null (`01 00`)
   - "handshake failure": our cipher suite is not among its suites, x25519 not among its
-    groups (extension 10), or no x25519 share after a HelloRetryRequest
+  groups (extension 10), no ecdsa_secp256r1_sha256 offer (signature_algorithms, extension
+  13), or no x25519 share after a HelloRetryRequest
   - "illegal parameter": an x25519 share that makes the shared secret zero (small order)
 
   The alert is the connection's flight (kept, resent if lost), and we close (`handshake`
@@ -532,11 +533,10 @@ Simplifications kept to save bytes. Ask before removing the ones about TLS.
 - **TLS 1.3 only, one suite**: TLS_AES_128_GCM_SHA256 (wherever the client lists it),
   X25519, ecdsa_secp256r1_sha256. A client lacking one of these, or with a session id
   over 32 bytes, gets an alert and nothing else. Of the ClientHello only the cipher
-  suites, versions, groups and x25519 key share are read (`handshake` walks the
-  extensions; every length is bounded by the ClientHello's end, anything inside an
-  extension by that extension's end). Not read: SNI (every name gets the one site; the
-  certificate says which names are valid), ALPN (we speak HTTP/1.1), signature algorithms
-  (every TLS 1.3 client must support ours).
+  suites, versions, groups, signature_algorithms and key shares are read (`handshake`
+  walks the extensions; extension vectors are bounded by their extension's end and the
+  ClientHello's end). Not read: SNI (every name gets the one site; the certificate says
+  which names are valid), or ALPN (we speak HTTP/1.1).
 - The client's Finished is not verified as such: under handshake keys it fails the tag
   check like any forgery and is skipped. The first request proves the same.
 - A bad record is skipped, not answered by an alert (a record with no content type gets
@@ -549,9 +549,12 @@ Simplifications kept to save bytes. Ask before removing the ones about TLS.
 - A ClientHello is one record (decided: this stays). One split across two (allowed; no
   browser does it) is read as a short one with no TLS 1.3 in it, "protocol version", or,
   if its versions are in the first record, as one shorter than it claims, "decode error".
-- Not checked: signature_algorithms, legacy_version (our ServerHello says 03 03
-  regardless), whether the second ClientHello is the first plus a key share. A malformed
-  x25519 share is treated as none: a HelloRetryRequest, where a server should refuse.
+- Not checked: duplicate extension types other than supported_versions, supported_groups,
+  signature_algorithms and key_share, legacy_version (our ServerHello says 03 03
+  regardless), whether the second ClientHello is the first plus a key share. The
+  signature_algorithms, supported_groups and key_share vector lengths are checked, but
+  a key_share entry for X25519 with a key length other than 32 gets an illegal_parameter
+  alert.
 - **HTTP**: GET and HEAD; any other method gets the 405, not a 501 for unknown ones. The
   path is compared byte for byte with what pack.py made of the file names (`/a%20b.txt`,
   not `/a b.txt`; a query is cut off; no `..` to resolve), so a request in absolute form,

@@ -42,7 +42,12 @@ with a reset and opened again. With `KA=1000000` it stays open and fetches repea
 The certificate is not verified (that is client time; `tools/tapc.c`, which holds
 connections, verifies chain and name on every one). It reports connections or requests a
 second and the time from `connect()` to the last byte of the response (on a kept
-connection, from the request). A timeout is a connection that took over 10 s.
+connection, from the request). A timeout is a connection that took over 10 s. Set
+`BENCH_METHOD=HEAD`, `BENCH_PATH=/docs/`, or `BENCH_HEADERS='Accept-Encoding: gzip\nX-Test: value'`
+to select other request shapes; the defaults are `GET`, `/`, and no extra headers. The
+client stores the response header and discards body chunks, so large response bodies can
+be benchmarked without allocating a body buffer per connection. Compile with both
+`tools/bench.c` and `tools/bench_request.c`.
 
 Its ClientHello is small (one key share, 250 bytes). Browsers and OpenSSL 3.5 send two
 key shares, a post-quantum one first: 1.5 KB in two segments. One row asks that way
@@ -297,8 +302,8 @@ nginx + BoringSSL about 20; nginx + OpenSSL about 5.
 1. A load generator next to the server (docs/server.md). On it:
    `apt-get install -y gcc libssl-dev`, a directory with `tools/bench.c`, `tools/tapc.c`,
    `www/`, `bench/run.sh`, `bench/busy.sh`, `bench/hold.sh`, and in `build/` the server's
-   `ca.pem` and `name` (from `build-hz/`); `gcc -O2 -o build/bench tools/bench.c -lssl
-   -lcrypto` (tapc the same).
+   `ca.pem` and `name` (from `build-hz/`); `gcc -O2 -o build/bench tools/bench.c
+   tools/bench_request.c -lssl -lcrypto` (tapc the same).
 2. k18: build, `tools/deploy.sh`, then on the generator `./run.sh IP`.
    `hcloud server reset NAME` brings Linux back. (A server that keeps its Linux:
    docs/server.md, "Beside a Linux".)

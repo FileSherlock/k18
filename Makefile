@@ -5,6 +5,8 @@
 # machine. For a real server: `make B=build-hz CERT=cert-hz NAME=<name or IP in the certificate>`.
 B ?= build
 CERT ?= cert
+# Product size ceiling for the server system, excluding packed site content.
+override MAX_SYSTEM_BYTES := 18000
 IP ?=
 OURIP := $(if $(IP),-DOURIP=$(shell python3 -c 'import ipaddress; print("0x" + ipaddress.IPv4Address("$(IP)").packed[::-1].hex())'),)
 # IP6: an IPv6 address for the image as well (it is not asked for anywhere: a host says
@@ -59,7 +61,16 @@ HOT := shablk xdh:loops cswap comb select vm fas fmul fsqr fmul1 inv seal_cached
 # firmware starts (src/efi.asm). os.asm includes the other files of src/, a subsystem
 # each: one unit for the assembler.
 OS := $(filter-out src/boot.asm src/efi.asm,$(wildcard src/*.asm))
+.PHONY: size-check
 all: $(B)/disk.img
+
+size-check: $(B)/os.bin
+	@image=$$(stat -c %s $(B)/os.bin); site=$$(stat -c %s $(B)/site.bin); \
+	if [ "$$site" -gt "$$image" ]; then echo "k18: site is larger than os.bin" >&2; exit 1; fi; \
+	size=$$((image - site)); \
+	if [ "$$size" -ge "$(MAX_SYSTEM_BYTES)" ]; then \
+	  echo "k18: system is $$size bytes; it must be smaller than $(MAX_SYSTEM_BYTES)" >&2; exit 1; \
+	fi
 
 $(B)/ip: FORCE
 	@mkdir -p $(B)
@@ -69,7 +80,7 @@ $(B)/ip6: FORCE
 	@printf '%s' '$(IP6)' > $@.$$$$; if cmp -s $@.$$$$ $@; then rm $@.$$$$; else mv $@.$$$$ $@; fi
 FORCE:
 
-$(B)/disk.img: src/boot.asm src/efi.asm $(B)/os.bin tools/mkdisk.py
+$(B)/disk.img: src/boot.asm src/efi.asm $(B)/os.bin tools/mkdisk.py | size-check
 	nasm -f bin -o $(B)/boot.bin src/boot.asm
 	nasm -f bin -o $(B)/efi.bin src/efi.asm
 	umask 077; python3 tools/mkdisk.py $(B)/boot.bin $(B)/efi.bin $(B)/os.bin $@
@@ -127,6 +138,12 @@ $(B)/os.bin: $(OS) $(GEN) $(PACKED) $(B)/ip $(B)/ip6
 	@echo "-DDELTA=$$(( (4096 - $$(tail -c 4 $(B)/os.sizing | od -An -tu4) / 64 * 64 % 4096) % 4096 ))" > $(B)/delta; : > $(B)/os.sizing
 	umask 077; nasm -f bin $(ASDEF) $$(cat $(B)/delta) -I$(B)/ -Isrc/ -o $@ -l $(B)/os.lst src/os.asm
 	@chmod go= $@ $(B)/os.lst
+	@image=$$(stat -c %s $@); site=$$(stat -c %s $(B)/site.bin); \
+	if [ "$$site" -gt "$$image" ]; then echo "k18: site is larger than os.bin" >&2; exit 1; fi; \
+	size=$$((image - site)); \
+	if [ "$$size" -ge "$(MAX_SYSTEM_BYTES)" ]; then \
+	  echo "k18: system is $$size bytes; it must be smaller than $(MAX_SYSTEM_BYTES)" >&2; exit 1; \
+	fi
 	@python3 tools/made.py $(B) $(ASDEF) $$(cat $(B)/delta)
 	@echo "image: $$(stat -c %s $@) bytes, of which the site: $$(stat -c %s $(B)/site.bin)"
 	@python3 tools/jcc.py $(B)/os.lst $(HOT)
@@ -139,10 +156,20 @@ $(B)/test_asm: test/test_asm.c test/asm.h $(OS) $(GEN)
 	umask 077; $(HOSTCC) -o $@ test/test_asm.c $(B)/os_host.o
 	@chmod go= $@ $(B)/os_host.o
 
-test: $(B)/test_asm
+$(B)/test_csum: test/test_csum.c test/asm.h $(OS) $(GEN)
+	umask 077; nasm -f elf64 -DHOST -I$(B)/ -Isrc/ -o $(B)/os_host.o src/os.asm
+	umask 077; $(HOSTCC) -o $@ test/test_csum.c $(B)/os_host.o
+	@chmod go= $@ $(B)/os_host.o
+
+$(B)/test_bench_request: test/test_bench_request.c tools/bench_request.h tools/bench_request.c
+	$(HOSTCC) -o $@ test/test_bench_request.c tools/bench_request.c
+
+test: $(B)/test_asm $(B)/test_csum $(B)/test_bench_request
 	python3 tools/ec.py
 	python3 test/test_select.py
 	CERT=$(CERT) python3 test/test_crypto.py $(B)/test_asm
+	$(B)/test_csum
+	$(B)/test_bench_request
 
 # The same object against what others have made (tools/outside.sh fetch gets it into ext/):
 # Wycheproof's vectors and RFC 6979's (test/outside.py), and under Valgrind with every

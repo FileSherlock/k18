@@ -343,17 +343,4 @@ cuts:   push rax
         pop rax
         ret
 %endif
-
-; csum: eax = internet checksum of ecx bytes at esi (clobbers ecx, edx, esi).
-; dec leaves CF alone, so the end-around carry rides through the loop in adc.
-csum:
-        xor edx, edx
-.l:     lodsw
-        adc dx, ax
-        dec ecx
-        dec ecx
-        jg .l
-        adc dx, 0
-        not edx
-        xchg eax, edx
-        ret
+%include "csum.asm"
