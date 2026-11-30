@@ -210,3 +210,10 @@ cannot start its constant-time run because its loader/debug-symbol combination i
 incompatible; the CI workflow installs `libc6-dbg` and must pass `make ct` before merge.
 An X25519 multiply-add fusion was also measured and discarded: X25519 regressed 0.54%,
 and the 0.51% handshake-proxy improvement was inside paired-run noise.
+
+The GitHub native A/B workflow repeated the comparison on an Intel Xeon 6975P-C, pinned
+to one CPU, with five runs per revision. The signing median moved from 39,823 to 39,637
+cycles (−0.5%), nonce stock generation from 38,835 to 38,645 (−0.5%), and the handshake
+proxy from 134,606 to 134,577 (−0.0%); X25519 changed by +0.1%. This confirms a small,
+repeatable improvement in the P-256 operations, but does not show an end-to-end handshake
+gain on this runner. The runner is newer than the target Skylake host.

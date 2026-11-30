@@ -59,6 +59,7 @@
 **Files:** `TODO-performance.md`; assembly/test files only if a candidate is accepted.
 
 - [x] Run same-revision native benchmarks on the available Ryzen 7 7800X3D WSL2 CPU and record exact model and medians/MAD.
+- [x] Run the native A/B workflow on an Intel Xeon 6975P-C runner; the selector improves P-256 signing/stock by about 0.5%, while the full handshake proxy is unchanged.
 - [ ] Run same-revision native benchmarks on the primary Hetzner Skylake target; the local hcloud CLI is unavailable.
 - [x] Compare RDRAND/CTR_DRBG, X25519, ECDSA, handshake primitives, and fresh/cached GCM.
 - [x] Evaluate the X25519 A24 multiply-add fusion; reject it because X25519 regressed 0.54% and the handshake result was within paired-run noise.
