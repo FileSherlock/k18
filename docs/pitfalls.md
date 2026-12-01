@@ -46,6 +46,10 @@ One or two lines each. Add to it when something costs an hour; delete what stops
 - netem drops a GSO packet as one loss, and Linux retries a lost first flight after 3 s
   then 6 s: at 5% loss a handshake can pass a 20 s timeout.
 - For a rare failure, run the lossy test 16 times, and as many on the last commit.
+- A lossy run can fail by the test's own loss: a client whose SYN was lost has no round
+  trip, retries a request after 3, 6, 12 and 24 s, and five losses in a row are tapc's
+  60 s (`plain_loss3`, twice in 180 runs, the commit before too). A capture of the tap
+  lacks what netem dropped; the client's IP ids count every packet its socket sent.
 - A test knob can break what it tests (forced sequence bits removed the SYN cookie's
   meaning): check a control far from the edge.
 - A test's client has its own TCP rules: Linux takes a RST only at the exact next
@@ -149,6 +153,9 @@ One or two lines each. Add to it when something costs an hour; delete what stops
 - Where a jump lies can cost 6% on Skylake and nothing on Zen 2 (`HOT`); a stale mask
   can look fine while the routine happens to sit well. Alignment gains in `make bench`
   on AMD vanished under load: check under load.
+- Bytes saved in front of `vm` (which may begin 24 or 25 behind a boundary) go into its
+  padding until there are 32 of them: six saved made one build no smaller and two
+  builds 32 smaller. Measure DHCP, `IP` and `IP6`.
 
 ## Operating
 - A tool meant for cron must do nothing on most days, and say so.

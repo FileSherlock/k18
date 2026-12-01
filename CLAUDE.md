@@ -41,8 +41,8 @@ how-it-works. Those are in `docs/`, read when needed:
 
 ## Where it stands
 - The system part must stay under 18,000 bytes (site excluded; `make` and release CI
-  check it). With the one-file `www/` site: 17,236 with DHCP, 16,754 with a fixed IPv4
-  address (`IP=`, `-i`), 17,924 with IPv6 (`IP6=`, `-6`). Larger path tables and
+  check it). With the one-file `www/` site: 17,066 with DHCP, 16,584 with a fixed IPv4
+  address (`IP=`, `-i`), 17,754 with IPv6 (`IP6=`, `-6`). Larger path tables and
   certificate chains add to it.
 - Boots from BIOS, UEFI (`src/efi.asm`, tested with OVMF only) or GRUB; all the RAM, up
   to 4 processors, modern virtio-net. Serves GET and HEAD by path with compressed forms,
@@ -57,7 +57,7 @@ how-it-works. Those are in `docs/`, read when needed:
   `tools/repro.sh` rebuilds the system from source, that file and the certificates.
   NASM 3.01.
 - Memory per held connection: 24 bytes on port 80, 128 for TLS.
-- Hetzner cx23 (2 shared vCPUs): 10,000 to 11,100 new TLS connections a second, 100,000
+- Hetzner cx23 (2 shared vCPUs): 13,200 to 14,300 new TLS connections a second, 100,000
   to 120,000 requests a second on kept connections, large files at 1.2 GB/s; two to
   three times nginx.
 - Passes Wycheproof, Valgrind with secrets undefined, tlsfuzzer (misses only the

@@ -25,6 +25,8 @@ jobs:
           done
       - name: Build image
         run: make
+      - name: Boot the image, fetch the page, and play a hostile client and a scanner
+        run: ./measure.sh
       - name: Check TCP per-connection state layout
         run: python3 test/test_tcp_state.py
       - name: Build fixed IPv4 and IPv6 variants

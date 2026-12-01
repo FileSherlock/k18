@@ -68,8 +68,9 @@ The system part of `os.bin` (without the site and the disk) must be under 18,000
 `make` (`size-check`) and CI check it for each site and build. The chain and the site's
 path table count: check the actual `CERT` and `IP6` before deploying.
 `python3 tools/sizes.py build/os.lst`: bytes per routine. With the one-file `www/`,
-measured: 17,236 with DHCP, 16,754 with `IP`, 17,924 with `IP6` (76 to spare: a compact
-certificate); the chain makes these vary a little.
+measured: 17,066 with DHCP, 16,584 with `IP`, 17,754 with `IP6` (246 to spare: a compact
+certificate); the chain makes these vary a little. A byte saved in front of `vm`, the
+first routine `HOT` places, is one more of padding until they are 32: measure all three.
 
 ## Reproducible builds
 
@@ -118,7 +119,7 @@ hash table of paths.
 
 ## Tests
 
-- `tools/suite.sh [JOBS] [name...]`: everything below (87 runs, twenty minutes, 4 at a
+- `tools/suite.sh [JOBS] [name...]`: everything below (86 runs, twenty minutes, 4 at a
   time; logs in `$LOGS`, named on the last line). `SMP=1`/`SMP=4` for other than 2
   processors. One failed connection is a FAIL. On a loaded host `raw1m_20k` can time out
   a few in a million: rerun it alone (`tools/suite.sh 1 raw1m_20k`) before believing it.

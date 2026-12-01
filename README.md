@@ -32,8 +32,8 @@ certificate; backends serve plain HTTP on port 80, packed with `--plain80`. See
 
 ## What you get
 
-- **Small.** With the one-file `www/` site the system is 17,236 bytes with DHCP, 16,754
-  with a fixed IPv4 address, 17,924 with IPv6 (a release-assurance build; certificates
+- **Small.** With the one-file `www/` site the system is 17,066 bytes with DHCP, 16,584
+  with a fixed IPv4 address, 17,754 with IPv6 (a release-assurance build; certificates
   vary it slightly). No build may pass 18,000 bytes; larger path tables and
   certificate chains use that room. Your files follow, each stored as the response it
   is sent as, with gzip and brotli forms where smaller.
@@ -52,8 +52,8 @@ certificate; backends serve plain HTTP on port 80, packed with `--plain80`. See
 - **Cheap connections.** 128 bytes per TLS connection, whatever the file: sent data is
   not stored but rebuilt from the image if lost. A SYN from an address that does not
   answer costs nothing; a client that vanishes mid-file is dropped within a minute or two.
-- **Fast.** On a Hetzner cx23 (2 shared vCPUs): 10,000 to 11,100 new TLS 1.3 connections
-  a second, more than twice nginx with BoringSSL; 105,000 to 125,000 small pages a
+- **Fast.** On a Hetzner cx23 (2 shared vCPUs): 13,200 to 14,300 new TLS 1.3 connections
+  a second, more than three times nginx with BoringSSL; 105,000 to 125,000 small pages a
   second on kept connections, against nginx's 34,000; large files at 1.2 GB/s, a quarter
   more than nginx. A bounded SACK scoreboard repairs several losses from one flight;
   narrow paths still need care with the window. [bench/README.md](bench/README.md).
@@ -80,7 +80,7 @@ commands (`docs/commands.md`: every test and tool), server setup and pitfalls.
 make                 # build/os.bin and build/disk.img from www/ (first build makes cert/)
 ./measure.sh         # boot in QEMU, fetch with curl (certificate verified), hostile client
 make test            # crypto against pyca/cryptography and the model in tools/ec.py
-tools/suite.sh       # all 87 regression runs
+tools/suite.sh       # all 86 regression runs
 ```
 
 By hand:
