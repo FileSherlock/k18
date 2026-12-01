@@ -314,7 +314,10 @@ above space, no colon) gets the 405, and the end. Anything else authentic (an al
 header line in a record of its own) gets nothing, except a record of all zeros with no
 content type, which ends the connection (RFC 8446, 5.4). After 2^32 - 2 records from the
 client (`STLIFE` in tests), or 2^24 sealed by our key (`KEYLIFE`), the connection is
-closed so neither counter wraps.
+closed so neither counter wraps. What a record says is followed by its content type, a
+byte 23, also where it was decrypted to: no word compared has that byte and every scan
+of a method or path stops at it, so `record` asks no lengths, and a record too short
+for a word is never completed by what the record before left behind it.
 
 The old way, and what both ways share:
 - **Whose segment it is** (`tcp.est`, `.odd`), decided before anything in it is used: it

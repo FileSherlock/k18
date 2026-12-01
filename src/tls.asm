@@ -21,8 +21,7 @@ handshake:
         jz .cse
 .cs:    cmp word [rax], 0x0113
         je .cs1
-        inc eax
-        inc eax
+        add eax, 2
         loop .cs
         jmp .cse
 .cs1:   inc edi
@@ -90,7 +89,8 @@ handshake:
         cmp esi, ebx
         ja .seen
         movzx ecx, word [rdi]   ; which it is; reject duplicate negotiation extensions
-        mov eax, 1
+        push 1
+        pop rax
         cmp cx, 0x2b00
         je .dupe
         shl eax, 1

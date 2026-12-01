@@ -30,19 +30,16 @@ record: pushad
         mov esi, VB             ; It is the client's. Behind what it says comes the byte that
 .pad:   dec ecx                 ; says what that is, and after it there may be zeros
         js .last                ; (zeros and no such byte: nobody's record. RFC 8446, 5.4)
-        cmp byte [rsi+rcx], 0
-        je .pad
-        cmp byte [rsi+rcx], 23
+        mov al, [rsi+rcx]
+        test al, al
+        jz .pad
+        cmp al, 23
         jne .count              ; (an alert: the client is leaving)
-        xor ebx, ebx
-        cmp ecx, 4               ; Do not classify a short plaintext from stale VB bytes
-        jb .other
-        cmp dword [rsi], "GET "
-        je .get
-        cmp dword [rsi], "HEAD"
-        jne .other
-        cmp ecx, 5               ; HEAD needs its following space within this plaintext
-        jb .other
+        xor ebx, ebx            ; (Behind what it says lies that byte 23, which no word
+        cmp dword [rsi], "GET " ; compared here has in it, and where a path or a method
+        je .get                 ; ends at the latest. So a record too short for a word is
+        cmp dword [rsi], "HEAD" ; never taken for it, whatever lies behind it from the
+        jne .other              ; records before, and no length need be asked.)
         cmp byte [rsi+4], ' '
         jne .other
         mov bh, 0x80            ; (only the head)
@@ -65,10 +62,8 @@ record: pushad
         sub ecx, 4
         mov edi, 0x811C9DC5     ; The path, up to a space, a question mark or the end, and
         xor edx, edx            ; its hash (FNV-1a)
-.pc:    cmp edx, ecx
-        jae .pe
-        movzx eax, byte [rsi+rdx]
-        cmp al, ' '
+.pc:    movzx eax, byte [rsi+rdx]
+        cmp al, ' '             ; (the end: the byte 23, if nothing before it)
         jbe .pe
         cmp al, '?'
         je .pe
@@ -100,12 +95,10 @@ record: pushad
         call pick
         jmp .have
 .other: xor edx, edx            ; Not a request we answer. One that begins like a request
-.word:  cmp edx, ecx            ; (a method, which is any word, and a space: RFC 9110, 9.1)
-        jae .count              ; An incomplete word is not a request; wait for the next record
-        mov al, [rsi+rdx]       ; is told so. A header's line is none: its word ends with
-        inc edx                 ; A header's line is none: its word ends with
+.word:  mov al, [rsi+rdx]       ; (a method, which is any word, and a space: RFC 9110, 9.1)
+        inc edx                 ; is told so. A header's line is none: its word ends with
         cmp al, ':'             ; a colon. (What the record says ends before a byte 23,
-        je .count               ; so this ends there at the latest.)
+        je .count               ; so this ends there at the latest: a word and no space.)
         cmp al, ' '
         ja .word
         jb .count
@@ -188,8 +181,7 @@ pick:   pushad
         mov dl, 4
         call .tok
         jc .inm
-        inc ebp
-        inc ebp
+        add ebp, 2
 .inm:   test bl, 8
         jz .done
         mov edi, H_INM

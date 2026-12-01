@@ -55,7 +55,7 @@ class Client(BioClient):
         buf = b""
         while not buf.endswith(EXPECT):
             buf += self.pump(lambda: self.tls.read(4096))
-        return True
+        return buf.count(b"HTTP/1.1 ") == 1     # (the page, and nothing that was said before it)
 
     def last_record(self):
         """Encrypt one request and return the record instead of sending it."""
@@ -435,6 +435,11 @@ def main():
         c.pump(lambda: c.tls.write(none))
     good &= check("a header's line in a record of its own, an empty line, a word with no space behind it are passed over: "
                   "the request after them is served", c.fetch())
+    # (What a record says ends where it ends: one that stops inside "GET " or "HEAD " is
+    # not made a request by what the record before it left behind, here the page's own.)
+    for none in (b"G", b"GE", b"GET", b"H", b"HEA", b"HEAD", b"ab"):
+        c.pump(lambda: c.tls.write(none))
+    good &= check("nor is a record that ends inside \"GET \" or \"HEAD \" a request: only the one after them is answered", c.fetch())
     c.close()
 
     # 6b. A record under the client's key whose inside is zeros and nothing else has no

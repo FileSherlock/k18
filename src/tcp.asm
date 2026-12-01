@@ -663,8 +663,7 @@ tcp:
         je .resend
         jmp .out
 
-.reply: xor ebx, ebx
-        call ooent              ; Is a segment that came early next now? Then go on with it.
+.reply: call ooent              ; Is a segment that came early next now? Then go on with it.
         jne .out
         mov eax, [rbp+C_NXT]
         sub eax, [rdx+OO_SEQ]   ; how many of its bytes we have by now

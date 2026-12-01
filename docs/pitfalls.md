@@ -123,6 +123,9 @@ One or two lines each. Add to it when something costs an hour; delete what stops
 - A table two programs share needs a test that goes through both: pack.py flagged "one
   compressed form", `pick` read "gzip's", and brotli went to clients that take gzip.
   The unit test read site.json, which the server never sees.
+- What a record says ends at its content type byte (23): a length check in front of a
+  scan that stops there is 14 bytes of the same thing, and one with the wrong target
+  answered two-byte records with a 405.
 
 ## Measuring
 - Over tap, QEMU's packet path is the limit; on the server, the host's network path
