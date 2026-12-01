@@ -838,32 +838,19 @@ tcp:
 .sacktry:
         test byte [rbp+C_FL2], F_SACK
         jz .resendack
-        movzx eax, byte [rbx+46]
-        and eax, 0xF0
-        cmp eax, 0x50
-        je .sacknoopt
-        test byte [rbx+P_EV], E_SACK
-        jnz .sackfirst
-        test byte [rbx+P_EV], E_DUP
-        jz .resendack
+        cmp byte [rbx+46], 0x60 ; (a header of 20 bytes: no options, so no report)
+        jb .sacknoopt
+        test byte [rbx+P_EV], E_SACK | E_DUP ; the first signs of a loss, or an ack that
+        jz .resendack           ; repeats: the holes its report shows go again
         call .sackrtx
         test r10d, r10d        ; only suppress Reno's retransmit if SACK sent a hole
         jnz .pump
-        jmp .resendack
-.sackfirst:
-        and byte [rbx+P_EV], ~E_SACK
-        call .sackrtx
-        test r10d, r10d
-        jnz .pump
-        mov eax, [rbp+C_ACK]
-        add eax, [TXM]
-        mov [rbp+C_SACK], eax ; the normal fast retransmit below sends this segment
 .sacknoopt:
         test byte [rbx+P_EV], E_SACK
         jz .resendack
-        mov eax, [rbp+C_ACK]
-        add eax, [TXM]
-        mov [rbp+C_SACK], eax ; no SACK options: the normal fast retransmit sends it
+        mov eax, [rbp+C_ACK]    ; (at the first signs, with no hole sent or no report:
+        add eax, [TXM]          ; the normal fast retransmit below sends this segment)
+        mov [rbp+C_SACK], eax
 .resendack:
         mov eax, [rbp+C_ACK]
         call sendseg
@@ -1016,16 +1003,12 @@ tcp:
 ; current flight, stored in the completed handshake's no-longer-needed RTT slot. Only
 ; retransmit a hole only after three segments beyond it have been reported received.
 .sackrtx:
-        push r12
-        push r13
-        push r14
-        push r15
         push 0                  ; whether this call selectively retransmitted anything
         movzx ecx, byte [rbx+46]
         shr ecx, 2
         and ecx, 0x3C
         sub ecx, 20
-        jbe .sacknone
+        jbe .sackdone
         lea r14, [rbx+54]
         lea r15, [r14+rcx]
         mov r12d, [rbp+C_SACK]
@@ -1038,9 +1021,6 @@ tcp:
         mov r12d, [rbp+C_ACK]
         mov [rbp+C_SACK], r12d
 .sackcursor:
-        call .sackcovered
-        test r9d, r9d
-        jz .sacknone
         movzx r13d, byte [rbp+C_CW]
 .sackloop:
         mov eax, r12d
@@ -1049,10 +1029,9 @@ tcp:
         sub edx, [rbp+C_ACK]
         cmp eax, edx
         jae .sackdone
-        mov eax, r12d
         call .sackcovered
         test r9d, r9d
-        jz .sacknone
+        jz .sackdone
         test r11d, r11d
         jz .sackhole
         mov r12d, eax
@@ -1073,21 +1052,14 @@ tcp:
         pop r14
         pop r13
         pop r12
-        mov qword [rsp], 1
+        mov byte [rsp], 1
         mov eax, [TXM]
         add r12d, eax
         mov [rbp+C_SACK], r12d
         dec r13d
-        jz .sackdone
-        jmp .sackloop
-.sacknone:
-        xor r9d, r9d
+        jnz .sackloop
 .sackdone:
         pop r10
-        pop r15
-        pop r14
-        pop r13
-        pop r12
         ret
 
 ; .sackcovered: r12d is the candidate sequence; r14:r15 bound this packet's options.
@@ -1144,32 +1116,27 @@ tcp:
         sub eax, [rbp+C_ACK]
         cmp r8d, eax
         ja .sacknextblock
-        mov r9d, 1
+        mov r9b, 1
         mov eax, r12d
         sub eax, [rbp+C_ACK]
         cmp eax, r13d
         jb .sackafter
         cmp eax, r8d
-        jb .sackiscov
-        jmp .sacknextblock
+        jae .sacknextblock
+        mov eax, ecx
+        mov r11b, 1
+        pop r13
+        ret
 .sackafter:
         mov eax, r8d
         sub eax, r13d
         cmp eax, edi
         cmova edi, eax        ; overlapping or repeated blocks cannot inflate the evidence
-        jmp .sacknextblock
-.sackiscov:
-        mov eax, ecx
-        mov r11d, 1
-        pop r13
-        ret
 .sacknextblock:
         add rsi, 8
         sub edx, 8
         jmp .sackblock
 .sacknextopt:
-        mov rsi, r10
-        jmp .sackopt
 .sackother:
         mov rsi, r10
         jmp .sackopt
