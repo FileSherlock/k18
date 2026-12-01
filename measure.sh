@@ -37,7 +37,7 @@ TLS_CHACHA20_POLY1305_SHA256:TLS_AES_128_GCM_SHA256
 ORDERS
 # a client whose key share is for another curve is asked for one for ours, and gets it
 V=$("${CURL[@]}" -v --curves secp256r1:x25519 "$URL" 2>&1) || { echo "FAIL: no HelloRetryRequest"; exit 1; }
-[[ "$V" == *"/ x25519 /"*"$EXPECT"* ]] || { echo "FAIL: after a HelloRetryRequest, not x25519 or not the page"; exit 1; }
+[[ "$V" == *"/ "[xX]"25519 /"*"$EXPECT"* ]] || { echo "FAIL: after a HelloRetryRequest, not x25519 or not the page"; exit 1; }   # (curl on OpenSSL before 3.2 says X25519)
 # a client that can't be served is told why: one without TLS 1.3, one without our cipher
 # (ChaCha20-Poly1305 alone, or with AES-256-GCM)
 V=$("${CURL[@]}" -v --tls-max 1.2 "$URL" 2>&1) && { echo "FAIL: served a client without TLS 1.3"; exit 1; }

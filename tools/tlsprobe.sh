@@ -18,7 +18,7 @@ ask() {  # what we expect ("ok" or the alert's name), a label, s_client's option
   elif [[ $out =~ alert\ ([a-z\ ]+) ]]; then
     got=${BASH_REMATCH[1]}
     got=${got%%:*}
-  elif grep -q "no protocols available\|unsupported protocol\|no ciphers available" <<<"$out"; then
+  elif grep -q "no protocols available\|unsupported protocol\|no ciphers available\|Call to SSL_CONF_cmd\|Error with command" <<<"$out"; then
     echo "skip $label (this openssl can't ask that)"
     return
   else
