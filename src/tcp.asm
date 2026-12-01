@@ -486,8 +486,9 @@ tcp:
         cmp [rbx+P_MORE], bl
         jne .ack
         cmp [rbx+P_PORTS+2], bl ; a small port-80 response can leave a pipelined request
-        jne .quiet              ; in oohold without P_MORE; release it on this ack
-        xor ebx, ebx
+        jne .quiet              ; in oohold without P_MORE; release it on this ack,
+        test edx, edx           ; once the client has all we sent (before that it would
+        jnz .quiet              ; only be kept again, and the ack get an ack: `.pwait`)
         call ooent
         jne .quiet
         mov eax, [rbp+C_NXT]

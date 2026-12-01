@@ -45,7 +45,8 @@ Open items first. The measurements behind the decided ones are in git history
 - Pacing (burst cap, one- and five-tick) tried under QEMU: no gain, not kept.
 - Post-loss flight cap 128 KiB (PR #39); 256 KiB was slower on lossy and reordered paths.
 - Initial window stays at 10 segments: 14 showed no repeatable gain.
-- Port 80 releases a parked pipelined request on a pure ACK (`ooent`).
+- Port 80 releases a parked pipelined request on the pure ACK that takes all we sent
+  (`ooent`).
 - IPv6 SYN-ACKs advertise MSS 1,220.
 - Key requests put IP addresses in the SAN, not the CN; a failed first forced renewal
   with no old key to restore cleans up.

@@ -178,7 +178,7 @@ A bare script, or `...`, runs as `unshare -Urn ./tap.sh COMMAND`; variables go i
 - `tools/acktest.py` (seconds; `ack`): segments in a client's name that are not its, on
   80 and 443: MSS below 216, acks for unsent data, far sequence numbers, returning
   ports, RSTs off by one. A connection with 21 of them sent into it must still work.
-  Without these rules 15 of the 29 checks fail.
+  Without these rules 15 of its checks failed.
 - `unshare -Urn tools/dhcptest.sh` (a minute; `dhcp`, `dhcp_smp4`): the DHCP client
   against `tools/dhcptest.py`: retries with new IDs, ignores malformed answers and ones
   not to its question, takes only the offering server's yes for the offered address,

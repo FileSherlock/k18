@@ -328,6 +328,10 @@ def framewise(s, mac):
         second_seq = c.seq
         c.send(0x18, c.iss + 1, req, seq=second_seq)
         c.got(0.05)
+        c.send(0x10, ours - 1, seq=second_seq)
+        early = c.got(0.3)
+        check("port 80: an ack for less than all of the response leaves a pipelined request waiting, and is not answered",
+              not early, show(early))
         c.send(0x10, ours, seq=second_seq)
         resumed = c.got(0.3)
         body = b"".join(d for _, _, _, d in resumed)

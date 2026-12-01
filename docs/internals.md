@@ -395,8 +395,8 @@ The old way, and what both ways share:
   pack.py: where the site is, or its front page). Requests are found by counting line ends
   (`.plain`: two in a row end a request, CRs ignored; a body would be read as more lines).
   At most 4 KiB is sent while anything sent before is unacknowledged; more waits in
-  `oohold` for the ack (`.pbusy`, `.pwait`), so a 54-byte duplicate ack never makes port
-  80 resend more than 4 KiB.
+  `oohold` for the ack that takes all of it (`.pbusy`, `.pwait`, `.inord`), so a 54-byte
+  duplicate ack never makes port 80 resend more than 4 KiB.
 
 ## The connection tables
 - Two tables, one per port, in the table space ("Memory"). A port 80 slot is 24 bytes:
