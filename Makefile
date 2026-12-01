@@ -50,7 +50,7 @@ WINDEF := $(if $(WIN),-DWIN=$(WIN),) $(if $(WXTEST),-DWXTEST=$(WXTEST),) $(if $(
 
 # the routines a handshake spends its time in: none of their jumps may lie on a 32-byte
 # boundary (tools/jcc.py; of `xdh` and `seal` the jumps inside loops)
-HOT := shablk xdh:loops cswap comb select vm fas fmul fsqr fmul1 inv seal_cached seal_prime seal:loops seal_sb ks64 gh1 aeskey aes4
+HOT := shablk xdh:loops cswap comb select vm fas fmul fsqr fmul1 inv seal_run seal:loops seal_sb ks64 gh1 aeskey aes4
 
 # (the image, its listing and the disk hold the private key, and so does the tests' object
 # and what is linked with it: for their owner's eyes only from the moment they are made

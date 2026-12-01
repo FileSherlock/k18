@@ -516,11 +516,14 @@ docstring; its model asserts every bound. The asm side:
 client record and appends the tag it should have had, which `record` compares before
 reading anything. AES-128-GCM is the only cipher (every TLS 1.3 client must have it: RFC
 8446, 9.1); a direction's key block is 32 bytes for the 16-byte key and 12-byte IV. The
-key schedule is rebuilt for every record (`aeskey`: 176 bytes would not fit a slot). Four
-counter blocks share the ten AES rounds (`aes4`, through `ks64`, 64 bytes of key stream),
-and GHASH takes four blocks at a time with one reduction (`HTAB` holds H^1..H^4 times x;
-`gh1` handles single blocks and the powers). Full 64-byte blocks are xored in xmm0-xmm3,
-not through memory, then a 16-byte and a byte-wise tail.
+key schedule is rebuilt for every record (`aeskey`: 176 bytes would not fit a slot),
+except within a frame of several records: the first builds it and the powers of H, the
+others find both (`seal_run`, r13d says which; from `sendrun`). Four counter blocks share
+the ten AES rounds (`aes4`, through `ks64`, 64 bytes of key stream), and GHASH takes
+eight blocks at a time with one reduction (`HTAB` holds H^1..H^8 times x; a record under
+192 bytes that is not part of such a frame builds and uses four; `gh1` handles single
+blocks and the powers). Full 64-byte blocks are xored in xmm0-xmm3, not through memory,
+then a byte-wise tail.
 
 ## Shortcuts that remain
 Simplifications kept to save bytes. Ask before removing the ones about TLS.

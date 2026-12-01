@@ -1,18 +1,14 @@
 ; aesgcm.asm: AES-128-GCM. A part of os.asm, which includes it.
 ; ----------------------------------------------------------------------------
 %include "hot/seal.asm"
-        HOT 0x00200C00          ; cache entries, H-power setup, seal_sb, and ks64
-; seal_cached: encryption after seal_prime under the same key. `bdrain -> prf` only reads
-; packets and does not change RK or HTAB. Zero here selects the existing schedule.
-seal_cached:
+        HOT 0x200C0000          ; seal_run, H-power setup, seal_sb, and ks64
+; seal_run: `seal` for the records of one frame, which are one key's (`sendrun`): r13d says
+; what there is. 8: nothing, and the key's schedule and all eight powers of H are made;
+; 0: both, as the record before left them (`bdrain -> prf` in between only reads packets
+; and changes neither RK nor HTAB).
+seal_run:
         sbb r12, r12
-        xor r13d, r13d
         jmp seal.init
-
-; First record in a sequence that will call seal_cached: always build all eight powers.
-seal_prime:
-        sbb r12, r12
-        jmp seal.full
 
 ; seal: a TLS 1.3 record at rdi for the ecx bytes at rsi and, behind them inside it, the
 ; byte al that says what they are, under AES-128-GCM; key | iv at rbx (the key's 16
@@ -27,7 +23,7 @@ seal:   sbb r12, r12            ; -1: decrypt (what we were given is the ciphert
         pop r13
         cmp ecx, 192            ; the public length of the record input
         jb .init
-.full:  push 8
+        push 8
         pop r13
 .init:  pushad
         bswap edx               ; (the number goes on the nonce's last four bytes)

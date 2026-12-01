@@ -37,7 +37,8 @@ Open items first. The measurements behind the decided ones are in git history
 
 - `straight()` tracks operand registers across calls; `xdh` starts the ladder at bit 254.
 - `dec ecx; jnz` in place of `loop` in `cswap`, `hmac` and `shaout` (microcoded on Skylake).
-- Bulk TSO records: `seal_prime` builds all eight GHASH powers once, `seal_cached` reuses them.
+- Bulk TSO records: a frame's first record builds the key schedule and all eight GHASH
+  powers, the others reuse them (`seal_run`).
 - Short one-off records build four GHASH powers (fresh 64-byte records 17% faster).
 - P-256 table scan unrolled four entries per iteration (PR #52); X25519 multiply-add
   fusion measured and dropped.

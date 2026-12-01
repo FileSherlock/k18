@@ -25,18 +25,21 @@ static u32 sl(u8 *o, const u8 *m, u32 n, const u8 *kiv, u32 seq)
     __asm__ volatile("clc\n\tcall seal" : "+D"(e), "+S"(m), "+c"(n), "+b"(kiv), "+d"(seq), "+a"(type) : : SCRATCH); /* CF = 0: encrypt */
     return e - o;
 }
+/* the same as a frame's records are sealed (`seal_run`): the first under a key, which makes
+ * the key's schedule and the powers its tag is hashed with (r13d = 8), */
 static u32 sl_prime(u8 *o, const u8 *m, u32 n, const u8 *kiv, u32 seq)
 {
     u8 *e = o;
     u32 type = m[--n];
-    __asm__ volatile("clc\n\tcall seal_prime" : "+D"(e), "+S"(m), "+c"(n), "+b"(kiv), "+d"(seq), "+a"(type) : : SCRATCH);
+    __asm__ volatile("mov $8, %%r13d\n\tclc\n\tcall seal_run" : "+D"(e), "+S"(m), "+c"(n), "+b"(kiv), "+d"(seq), "+a"(type) : : SCRATCH);
     return e - o;
 }
+/* and one that finds them as the record before left them (r13d = 0) */
 static u32 slc(u8 *o, const u8 *m, u32 n, const u8 *kiv, u32 seq)
 {
     u8 *e = o;
     u32 type = m[--n];
-    __asm__ volatile("clc\n\tcall seal_cached" : "+D"(e), "+S"(m), "+c"(n), "+b"(kiv), "+d"(seq), "+a"(type) : : SCRATCH);
+    __asm__ volatile("xor %%r13d, %%r13d\n\tclc\n\tcall seal_run" : "+D"(e), "+S"(m), "+c"(n), "+b"(kiv), "+d"(seq), "+a"(type) : : SCRATCH);
     return e - o;
 }
 /* what a record held (n bytes at c, between header and tag), decrypted, and the tag it should have had */

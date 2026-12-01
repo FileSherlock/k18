@@ -178,10 +178,11 @@ sendrun:
         lea edi, [rbx+54]
         pop rcx
         push rbx
-        push 0                   ; first record fills RK and HTAB; later records reuse them
         add ecx, edi
         push rcx                ; (where the frame will end)
         lea rbx, [rbp+C_KIV]
+        push 8                  ; (the first record makes the key's schedule and what its
+        pop r13                 ; tag is hashed with: `seal_run`)
 .rec:   mov ecx, [rsp]
         sub ecx, edi            ; What is left to fill: a record of it,
         mov eax, [TXM]
@@ -189,23 +190,15 @@ sendrun:
         cmova ecx, eax
         sub ecx, 22             ; of which so many bytes are the response's
         mov al, 23
-        cmp qword [rsp+8], 0
-        jne .cached
-        mov qword [rsp+8], 1
         clc
-        call seal_prime         ; (edi moves on)
-        jmp .sealed
-.cached:
-        clc
-        call seal_cached
-.sealed:
+        call seal_run           ; (edi moves on)
         add esi, ecx
         inc edx
         call bdrain             ; (a frame of records takes its time: what comes in meanwhile
-        cmp edi, [rsp]          ; goes on to the rings)
+        xor r13d, r13d          ; goes on to the rings. And the records after the first
+        cmp edi, [rsp]          ; find what it made.)
         jb .rec
         pop rcx
-        pop rax                 ; cache flag
         pop rbx                 ; The frame,
         sub ecx, ebx
         sub ecx, 54             ; how many bytes lie in it,

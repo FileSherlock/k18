@@ -107,10 +107,10 @@ int main(void){
             __asm__ volatile("clc\n\tcall seal" : "+D"(o), "+S"(mm), "+c"(n), "+b"(k), "+d"(seq), "+a"(type) : : SCRATCH); });
         /* Compare rebuilding AES/GHASH setup with reusing the just-built context. */
         { u8 *o=rec,*mm=m,*k=kiv; unsigned n=len,seq=0,type=23;
-          __asm__ volatile("clc\n\tcall seal_prime" : "+D"(o), "+S"(mm), "+c"(n), "+b"(k), "+d"(seq), "+a"(type) : : SCRATCH); }
+          __asm__ volatile("mov $8, %%r13d\n\tclc\n\tcall seal_run" : "+D"(o), "+S"(mm), "+c"(n), "+b"(k), "+d"(seq), "+a"(type) : : SCRATCH); }
         sprintf(t, "AES-128-GCM cached record %d bytes", len);
         TIME(t, 20000, { u8 *o = rec, *mm = m, *k = kiv; unsigned n = len, seq = i, type = 23;
-            __asm__ volatile("clc\n\tcall seal_cached" : "+D"(o), "+S"(mm), "+c"(n), "+b"(k), "+d"(seq), "+a"(type) : : SCRATCH); });
+            __asm__ volatile("xor %%r13d, %%r13d\n\tclc\n\tcall seal_run" : "+D"(o), "+S"(mm), "+c"(n), "+b"(k), "+d"(seq), "+a"(type) : : SCRATCH); });
     }
     /* the pieces: one multiplication, one addition, one ladder step, one inversion */
     static const char *const fn[] = {"2^255-19", "P-256 p", "P-256 n"};

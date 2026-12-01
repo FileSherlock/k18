@@ -376,8 +376,9 @@ F_SACK  equ 1                ; C_FL2 bit 0: an application request arrived; the 
 ; this, how fast a handshake is there depends on how many bytes of code happen to lie in
 ; front (6% between two builds, measured). Bit k of the mask says that the routine may
 ; begin k bytes behind a boundary; it gets as few bytes of padding as take it to such a
-; place (74 to 92 bytes in all, by what lies in front; when it was 35, the next boundary
-; and some more for each would have been 226).
+; place: 11 bytes in all behind the first of them, `vm`, and in front of that one up to
+; 30, by what lies in front of it. (The routines that are not hot lie between those that
+; are, in the order that leaves the fewest: `hot/`.)
 ; `tools/jcc.py build/os.lst mask ROUTINE` says the mask, and the build says when
 ; a routine that was changed needs a new one. (Of `xdh` and `seal`, which are called
 ; once a handshake and once a record, the jumps inside loops count: ROUTINE:loops.)
@@ -461,7 +462,7 @@ DBG     equ BSS + 0x0F500
 %ifdef HOST
 BITS 64
         section .text align=32
-        global sha256, hmac, expand, seal, seal_prime, seal_cached, shaconst, echost, xdh, sign
+        global sha256, hmac, expand, seal, seal_run, shaconst, echost, xdh, sign
         global E, REGS, csum
 %else
         org 0x100000 + DELTA
