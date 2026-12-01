@@ -229,18 +229,20 @@ def main():
         for p in packed:
             f = formed[p]
             best = "br" if "br" in f else "gzip"
-            for said, coding in ((b"Accept-Encoding: gzip\r\n", "gzip"), (b"Accept-Encoding: gzip, deflate, br, zstd\r\n", best),
+            gz = "gzip" if "gzip" in f else "plain"     # (a file kept with brotli alone: as it is to who takes only gzip)
+            for said, coding in ((b"Accept-Encoding: gzip\r\n", gz), (b"Accept-Encoding: gzip, deflate, br, zstd\r\n", best),
                                  (b"accept-encoding: br\r\n", "br" if "br" in f else "plain"),
-                                 (b"ACCEPT-ENCODING: deflate, gzip;q=1.0, *;q=0.5\r\n", "gzip"),
-                                 (b"Accept-Encoding: br;q=0, gzip\r\n", "gzip"), (b"Accept-Encoding: gzip;q=0\r\n", "plain"),
+                                 (b"ACCEPT-ENCODING: deflate, gzip;q=1.0, *;q=0.5\r\n", gz),
+                                 (b"Accept-Encoding: br;q=0, gzip\r\n", gz), (b"Accept-Encoding: gzip;q=0\r\n", "plain"),
                                  (b"Accept-Encoding: identity\r\n", "plain"), (b"Accept-Language: br, gzip\r\n", "plain"),
                                  (b"X-Accept-Encoding: gzip\r\nUser-Agent: Not?A_Brand gzip\r\n", "plain")):
                 c.get(p, extra=said)
                 if not same(c.response(), f[coding]):
                     raise AssertionError("%s with %r" % (p, said))
             c.get(p, extra=b"Accept-Encoding: gzip\r\n")       # what is packed is the file
-            if hashlib.sha256(zlib.decompress(c.response()[1], 31)).hexdigest() != paths[p]["sha256"]:
-                raise AssertionError("%s: gzip does not hold the file" % p)
+            body = c.response()[1]
+            if hashlib.sha256(zlib.decompress(body, 31) if "gzip" in f else body).hexdigest() != paths[p]["sha256"]:
+                raise AssertionError("%s: what a client that takes gzip gets does not hold the file" % p)
             c.get(p, "HEAD", b"Accept-Encoding: br, gzip\r\n")
             if c.response(head_only=True)[0] != f[best]["head"].encode("latin-1"):
                 raise AssertionError("HEAD " + p)
@@ -256,10 +258,13 @@ def main():
         c = Conn()
         for p in list(formed)[:40]:
             f = formed[p]
-            for coding, form in f.items():
+            forms = list(f.items())
+            if "br" in f and "gzip" not in f:   # (kept with brotli alone: who takes only gzip has the file as it is)
+                forms.append(("gzip", f["plain"]))
+            for coding, form in forms:
                 said = b"" if coding == "plain" else b"Accept-Encoding: " + coding.encode() + b"\r\n"
                 tag = form["etag"].encode()
-                other = [g["etag"].encode() for k, g in f.items() if k != coding]
+                other = [g["etag"].encode() for g in f.values() if g is not form]
                 for inm, want in ((tag, 304), (b"W/" + tag, 304), (b'"x", ' + tag, 304), (b'"0123456789abcdef"', 200),
                                   (tag[:-2] + b'"', 200), (other[0] if other else b'"x"', 200)):
                     c.get(p, extra=said + (b"if-none-match: " if want == 304 and inm == tag else b"If-None-Match: ") + inm + b"\r\n")

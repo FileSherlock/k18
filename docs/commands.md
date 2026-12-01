@@ -93,7 +93,9 @@ hash table of paths.
   redirect. `404.html` for unknown paths. Dot names left out except `.well-known`.
 - Each file has a 304 (ETag: 16 hex digits of a hash of the response), gzip and brotli,
   each with its own ETag and 304. A compressed form stays if it saves a record and a
-  tenth. Brotli from the Python module, libbrotlienc or the command, else gzip only.
+  tenth (brotli: a record against gzip too, if that stays; where brotli alone stays, a
+  client that takes only gzip gets the file as it is). Brotli from the Python module,
+  libbrotlienc or the command, else gzip only.
   `Vary: Accept-Encoding` on files with more than one form.
 - The 404 has every header but Cache-Control. A folder's redirect, the 405 and the 400
   have HSTS; port 80 none.
@@ -139,8 +141,9 @@ hash table of paths.
 ### Site test
 
 `tools/sitetest.sh [quick]`, or `unshare -Urn tools/sitetest.sh tap [quick]` with
-`LOSS=3`, `REORDER=25`, `MTU=600`, `SMP=n`: an image with `tools/mksite.py`'s site (80
-files around every record boundary, names needing escapes, a folder, a 1.5 MiB file);
+`LOSS=3`, `REORDER=25`, `MTU=600`, `SMP=n`: an image with `tools/mksite.py`'s site (57
+files around every record boundary, names needing escapes, a folder, a 1.5 MiB file, one
+that only brotli shortens);
 `tools/sitecheck.py` checks every path with many clients: GET and HEAD, small segments,
 slow readers, every Accept-Encoding spelling, every ETag form, unknown paths, other
 methods, no Host, requests in pieces or over 4 KB, half-closes, vanishing clients.

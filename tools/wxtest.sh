@@ -10,7 +10,7 @@
 # the machine back and it would go on: the first such byte of the site, and its last (of
 # a site of over 1 MiB, whose end lies in large pages); a byte put right behind the code
 # for this; and a byte put at 1 MiB before the image was loaded, a few bytes above it
-# (`start` zeroes what lies between). The site is run twice: the test's own of 80 files,
+# (`start` zeroes what lies between). The site is run twice: the test's own of 57 files,
 # and one of a single small file, all of which lies in the first page behind the code.
 # And what a loader left where the other processors start, in a page that can be executed
 # (12: the boot sector reads the image through that page): if anything is left of it, the

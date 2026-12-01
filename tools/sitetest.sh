@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The site test: an image with tools/mksite.py's site in it (in $B, default build-site: 80
+# The site test: an image with tools/mksite.py's site in it (in $B, default build-site: 57
 # files, one of 1.5 MiB, so the image is over 1 MiB and everything else sits higher) must
 # serve every path as tools/pack.py made it, to every kind of client tools/sitecheck.py
 # plays.

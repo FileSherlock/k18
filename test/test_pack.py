@@ -1,6 +1,7 @@
 """Tests for packed site response selection."""
 import json
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -26,12 +27,62 @@ class BrotliSelectionTests(unittest.TestCase):
                     patch.object(pack, "brotli_encoder", return_value=lambda _: b"b" * brotli_size):
                 pack.main(str(site), str(out))
             metadata = json.loads((out / "site.json").read_text())
+            self.site = (out / "site.bin").read_bytes()
+            self.at = int(re.search(r"AT_OFF equ (\d+)", (out / "site.inc").read_text()).group(1))
             return metadata["paths"]["/large.txt"].get("forms", {})
+
+    def word(self, at, size=4):
+        return int.from_bytes(self.site[at:at + size], "little")
+
+    def served(self, accept, path=b"/large.txt"):
+        """Head and body of what a client whose Accept-Encoding is this gets for a path:
+        site.bin as the server reads it (src/request.asm: `record` finds the path, `pick`
+        takes the form four responses on for brotli, or two on for gzip)."""
+        mask = self.at // 8 - 1
+        slot = pack.fnv(path) & mask
+        while True:
+            rec = self.word(slot * 8 + 4)
+            self.assertTrue(rec, "the path is not in the table")
+            if self.word(slot * 8) == pack.fnv(path) and self.site[rec + 4:rec + 4 + self.word(rec + 2, 2)] == path:
+                break
+            slot = (slot + 1) & mask
+        n = self.word(rec, 2)
+        flags = self.word(self.at + 16 * n + 12)
+        if flags & 4 and b"br" in accept:
+            n += 4
+        elif flags & 6 and b"gzip" in accept:
+            n += 2
+        at, size, head = (self.word(self.at + 16 * n + k) for k in (0, 4, 8))
+        return self.site[at:at + head], self.site[at + head:at + size]
 
     def test_brotli_can_qualify_when_gzip_misses_ten_percent(self):
         forms = self.pack_with_sizes(gzip_size=2820, brotli_size=2300)
         self.assertIn("br", forms)
         self.assertNotIn("gzip", forms)
+
+    def test_brotli_alone_leaves_gzip_clients_the_file_as_it_is(self):
+        self.pack_with_sizes(gzip_size=2820, brotli_size=2300)
+        for accept in (b"", b"gzip", b"gzip, deflate"):
+            head, body = self.served(accept)
+            self.assertNotIn(b"Content-Encoding", head, accept)
+            self.assertEqual(body, b"x" * 3000, accept)
+        for accept in (b"br", b"gzip, deflate, br"):
+            head, body = self.served(accept)
+            self.assertIn(b"\r\nContent-Encoding: br\r\n", head, accept)
+            self.assertEqual(body, b"b" * 2300, accept)
+        self.assertEqual(self.site.count(b"x" * 3000), 1)       # (gzip's place costs no second copy)
+
+    def test_each_client_gets_its_own_form_when_both_are_kept(self):
+        forms = self.pack_with_sizes(gzip_size=2500, brotli_size=1000)
+        self.assertEqual(set(forms), {"plain", "gzip", "br"})
+        for accept, coding, body in ((b"", None, b"x" * 3000), (b"gzip", b"gzip", b"g" * 2500),
+                                     (b"br", b"br", b"b" * 1000), (b"gzip, deflate, br", b"br", b"b" * 1000)):
+            head, got = self.served(accept)
+            self.assertEqual(got, body, accept)
+            if coding:
+                self.assertIn(b"\r\nContent-Encoding: " + coding + b"\r\n", head, accept)
+            else:
+                self.assertNotIn(b"Content-Encoding", head, accept)
 
     def test_brotli_is_omitted_without_an_additional_wire_record(self):
         forms = self.pack_with_sizes(gzip_size=2500, brotli_size=2499)

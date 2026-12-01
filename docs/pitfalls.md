@@ -120,6 +120,9 @@ One or two lines each. Add to it when something costs an hour; delete what stops
   new go by its window.
 - A client can be further on than we expect (a request we would not take yet,
   `tcp.busy`): what an ack says of our data does not depend on where it comes from.
+- A table two programs share needs a test that goes through both: pack.py flagged "one
+  compressed form", `pick` read "gzip's", and brotli went to clients that take gzip.
+  The unit test read site.json, which the server never sees.
 
 ## Measuring
 - Over tap, QEMU's packet path is the limit; on the server, the host's network path

@@ -11,17 +11,19 @@ hash table. What the server knows of all this is in OUT_DIR/site.bin, which ends
   the responses    16 bytes each: where its bytes are, how many, how many of them are the
                    head, flags (1: the connection is closed after it; 8: the next response
                    is the "not modified" for this one; 2, 4: two and four responses on are
-                   this one compressed, with gzip and with brotli)
+                   this one for a client that takes gzip, and for one that takes brotli)
   path records     which response (a word), the path's length (a word), the path
   the bytes
 
 A file can be there in several forms, and the server picks by the request's headers. As it
 is; compressed (gzip, and brotli if this machine has an encoder for it), for clients whose
 Accept-Encoding names the way: a form is kept if the response then takes at least one
-record (one segment) less to send and is a tenth shorter. And for every form of a file
-that is longer than such an answer, a 304 "not modified", for clients whose If-None-Match
-names the form's ETag: that is a hash of the whole response, so it changes with any
-header as with the file. The 304 begins with its ETag, at a place the code knows.
+record (one segment) less to send and is a tenth shorter (brotli's: a record less than
+gzip's too, if that is kept; where brotli's alone is, a client that takes only gzip gets
+the file as it is). And for every form of a file that is longer than such an answer, a
+304 "not modified", for clients whose If-None-Match names the form's ETag: that is a hash
+of the whole response, so it changes with any header as with the file. The 304 begins
+with its ETag, at a place the code knows.
 
 (all offsets from the start of site.bin) and in OUT_DIR/site.inc, the handful of numbers
 the code is assembled with. Paths are what a browser sends: percent-encoded where a URL
@@ -331,7 +333,12 @@ def main(site, out):
                     "etag": etag.decode(), "not_modified": not_modified.decode("latin-1")}
             else:
                 entries.append((head, data, 0))
-        flags = (2 if made else 0) | (4 if len(made) > 1 else 0)
+        # The server takes the form two responses on for a client that takes gzip, and the
+        # one four on for one that takes brotli (`pick`). Where only brotli's is kept, the
+        # file as it is stands in gzip's place once more: two lines of the table, no bytes.
+        if [coding for coding, _ in made] == [b"br"]:
+            entries[2:2] = entries[:2]
+        flags = (2 if made else 0) | (4 if len(entries) > 4 else 0)
         entries[0] = entries[0][:2] + (entries[0][2] | flags,)
         n = len(responses)
         responses.extend(entries)           # (side by side, whatever else is the same as one of them)
@@ -399,13 +406,16 @@ def main(site, out):
         rec_off[path] = recs_at + len(recs)
         recs += n.to_bytes(2, "little") + len(path).to_bytes(2, "little") + path
     blobs_at = recs_at + len(recs)
-    blobs, table = b"", b""
+    blobs, size, table, where = [], 0, b"", {}
     for head, body, flags in responses:
-        table += (blobs_at + len(blobs)).to_bytes(4, "little") + (len(head) + len(body)).to_bytes(4, "little") \
+        if (head, body) not in where:       # (bytes that two responses share are in the image once)
+            where[head, body] = blobs_at + size
+            blobs += [head, body]
+            size += len(head) + len(body)
+        table += where[head, body].to_bytes(4, "little") + (len(head) + len(body)).to_bytes(4, "little") \
             + len(head).to_bytes(4, "little") + flags.to_bytes(4, "little")
-        blobs += head + body
-    p80_at = blobs_at + len(blobs)
-    blobs += p80
+    p80_at = blobs_at + size
+    blobs = b"".join(blobs) + p80           # (joined once: a site of thousands of files is not copied for each)
     hashed = [(0, 0)] * slots
     for path, off in rec_off.items():
         h = fnv(path)

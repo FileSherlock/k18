@@ -49,4 +49,5 @@ Open items first. The measurements behind the decided ones are in git history
 - IPv6 SYN-ACKs advertise MSS 1,220.
 - Key requests put IP addresses in the SAN, not the CN; a failed first forced renewal
   with no old key to restore cleans up.
-- `tools/pack.py` judges brotli apart from gzip, kept only when it saves a wire record.
+- `tools/pack.py` judges brotli apart from gzip, kept only when it saves a wire record;
+  where it alone is kept, gzip's place in the table is the file as it is.

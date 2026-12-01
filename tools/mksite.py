@@ -3,8 +3,9 @@
 stylesheet, a picture, files whose sizes sit on and around every boundary the server cuts
 at (a record holds 194, 514, 1198 or 1418 bytes of a response, by the client's segment
 size), a folder with an index, names that need escaping, an empty file, a 404 page, a
-hidden file that must not be served, one large file (BIG_MIB, default 1.5 MiB), and text
-that gets shorter when compressed: a stylesheet, and a long list (200 KB)."""
+hidden file that must not be served, one large file (BIG_MIB, default 1.5 MiB), text
+that gets shorter when compressed: a stylesheet, and a long list (200 KB); and a file that
+only brotli makes shorter: the same 40 KB twice, further apart than gzip looks back."""
 import hashlib
 import os
 import sys
@@ -29,6 +30,7 @@ def main(root, big):
         ".well-known/security.txt": b"Contact: mailto:security@example.org\n",
         "big.bin": noise("big", int(big * (1 << 20))),
         "mid.bin": noise("mid", 40000),
+        "twice.bin": noise("twice", 40000) * 2,
         "docs/list.txt": b"".join(b"%d: %s\n" % (i, hashlib.sha256(b"item %d" % i).hexdigest()[:24].encode()) for i in range(6600)),
     }
     for p in (194, 514, 1198, 1418):
