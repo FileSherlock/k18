@@ -1,103 +1,86 @@
 # k18
-# k18
 
 k18 turns a folder of static files into an x86-64 operating system that serves them
-over HTTPS: 15 KB of system with the files behind it, in one image. It has its own boot
-sector, long mode, a virtio-net driver, ARP, TCP, TLS 1.3 and as much of HTTP as a
-static site needs, all in assembly.
+over HTTPS: 17 KB of system with the files behind it, in one image. Its own boot
+sector, long mode, virtio-net driver, ARP, TCP, TLS 1.3 and as much HTTP as a static
+site needs, all in assembly.
 
 ```bash
 ./k18 pack site/ -n example.org                   # -> build-example.org/os.bin and disk.img
 ./k18 run build-example.org                       # try it in QEMU: https://127.0.0.1:8443/
 ```
 
-To put it on a server (`--rescue` is how your host starts its rescue system; this is
-Hetzner's, Linode's is in `docs/server.md`; add `--first` the first time):
+On a server (`--rescue` starts your host's rescue system; this is Hetzner's, others are
+in `docs/server.md`; add `--first` the first time):
 
 ```bash
 ./k18 publish site/ 203.0.113.7 -n example.org --san www.example.org --hsts 31536000 \
   --rescue 'hcloud server enable-rescue --ssh-key KEY NAME && hcloud server reset NAME'
 ```
 
-This gets a certificate from Let's Encrypt if the server has none or it is about to
-expire, packs the site, writes the image over the server's disk and boots it. The image
-is not tied to the server (it gets its address by DHCP), and nothing is kept on your
-machine: the key is made where `k18` runs and is stored only on the server's disk.
-`ci/publish.yml` is an optional workflow template for a separate repository that holds
-the site; it is not enabled here. This repository's `.github/workflows/ci.yml` builds and
-tests k18 on pushes and pull requests.
-[docs/server.md](docs/server.md) covers hosts.
-[docs/operations.md](docs/operations.md) covers deployment boundaries, recovery, and release evidence.
+This gets a Let's Encrypt certificate if there is none or it is due, packs the site,
+writes the image over the server's disk and boots it. The image gets its address by
+DHCP, so it is not tied to the server. The key is made where `k18` runs and kept only
+on the server's disk. `ci/publish.yml` is a workflow template for a separate site
+repository (not enabled here).
+[docs/server.md](docs/server.md) covers hosts, deployment boundaries, recovery and release
+evidence.
 
-To balance several k18 servers, put HAProxy on the public network edge and generate
-its configuration with `tools/haproxy.py`. The proxy owns the public TLS certificate;
-backends serve private HTTP on port 80 and must be packed with `--plain80`. See
-[docs/server.md](docs/server.md#balancing-several-servers) for setup and network rules.
+Several servers: HAProxy at the edge, configured by `tools/haproxy.py`, holds the public
+certificate; backends serve plain HTTP on port 80, packed with `--plain80`. See
+[docs/server.md](docs/server.md#balancing-several-servers).
 
 ## What you get
 
-- **Small.** A release-assurance build with the one-file `www/` site measured system
-  portions of 17,236 bytes with DHCP, 16,754 with fixed IPv4, and 17,924 with IPv6.
-  Generated certificate lengths vary slightly; each build enforces the strict 18,000-byte
-  system limit. Larger path tables and certificate chains use more of that space. The
-  image then adds your files, each stored as the response it is sent as, with gzip and
-  brotli versions where they are smaller.
-- **Nothing to break into.** No kernel, shell, file system, user accounts, login or
-  outgoing connections. The only parsers are for a TLS record and a request line. Only
-  code is executable: no executable page holds a constant, the key, a certificate or
-  your files, and nothing writable (packets, stack) can be executed. A test checks the
-  page tables. There are no fault handlers: a fault resets the machine.
+- **Small.** With the one-file `www/` site the system is 17,236 bytes with DHCP, 16,754
+  with a fixed IPv4 address, 17,924 with IPv6 (a release-assurance build; certificates
+  vary it slightly). No build may pass 18,000 bytes; larger path tables and
+  certificate chains use that room. Your files follow, each stored as the response it
+  is sent as, with gzip and brotli forms where smaller.
+- **Nothing to break into.** No kernel, shell, file system, accounts, login or outgoing
+  connections. The only parsers are for a TLS record and a request line. No executable
+  page holds a constant, the key, a certificate or your files, and nothing writable
+  (packets, stack) can be executed; a test checks the page tables. No fault handlers: a
+  fault resets the machine.
 - **Secure TLS.** TLS 1.3 only, X25519, ECDSA P-256, AES-128-GCM. A fresh key and nonce
-  for every handshake, forward secrecy for every connection. The curve arithmetic and
-  ciphers do not branch on or index with secrets, checked with Valgrind with every
-  secret marked undefined. The crypto passes Project Wycheproof's vectors, and the
-  image passes tlsfuzzer (1,300 conversations). Randomness comes from a per-processor
-  AES-128 CTR_DRBG seeded and periodically reseeded with `rdrand`; repeated hardware
-  output traps, and a source that stops succeeding cannot produce output from a reseed.
-  Port 80 only redirects.
-- **Cheap connections.** A TLS connection costs 128 bytes, however large the file: sent
-  data is never stored, it is rebuilt from the image if lost. A SYN from an address that
-  does not answer costs nothing, and a client that vanishes mid-file is dropped after a
-  minute or two.
-- **Fast.** On a Hetzner cx23 (2 shared vCPUs): 10,000 to 11,100 new TLS 1.3
-  connections a second with a full handshake, more than twice nginx with BoringSSL;
-  105,000 to 125,000 small pages a second on kept connections, against nginx's 34,000;
-  large files at 1.2 GB/s, a quarter more than nginx. Its bounded SACK scoreboard repairs
-  multiple losses from one flight; constrained paths still need careful window sizing.
-  [bench/README.md](bench/README.md) has the details.
+  per handshake, forward secrecy for every connection. Curve arithmetic and ciphers do
+  not branch on or index with secrets, checked with Valgrind with every secret
+  undefined. Passes Project Wycheproof's vectors and tlsfuzzer (1,300 conversations).
+  Randomness: a per-processor AES-128 CTR_DRBG seeded and reseeded from `rdrand`;
+  repeated hardware output traps, and a failing source cannot produce output from a
+  reseed. Port 80 only redirects.
+- **Cheap connections.** 128 bytes per TLS connection, whatever the file: sent data is
+  not stored but rebuilt from the image if lost. A SYN from an address that does not
+  answer costs nothing; a client that vanishes mid-file is dropped within a minute or two.
+- **Fast.** On a Hetzner cx23 (2 shared vCPUs): 10,000 to 11,100 new TLS 1.3 connections
+  a second, more than twice nginx with BoringSSL; 105,000 to 125,000 small pages a
+  second on kept connections, against nginx's 34,000; large files at 1.2 GB/s, a quarter
+  more than nginx. A bounded SACK scoreboard repairs several losses from one flight;
+  narrow paths still need care with the window. [bench/README.md](bench/README.md).
 - **Reproducible.** An image without its key is the same bytes for whoever builds it.
-  Every build writes what it is to `OUT/made`, and `tools/repro.sh` rebuilds the system
-  from the source, that file and the certificates to compare.
-- **Clunky on purpose.** Content and certificate are part of the image: a change means
-  a new image, written from the host's rescue system, with a minute or two of downtime.
-  Nothing renews itself: run `./k18 publish --if-due` daily; it does nothing until the
-  certificate has a month left. One site per server, one IPv4 address from DHCP (plus
-  IPv6 if given one: `-6`), GET and HEAD only, requests up to 4 KB, no ranges, TLS 1.3
-  clients only. Only two request headers are read: Accept-Encoding and If-None-Match.
+  Each build writes what it is to `OUT/made`; `tools/repro.sh` rebuilds the system from
+  the source, that file and the certificates and compares.
+- **Clunky on purpose.** Content and certificate are in the image: a change is a new
+  image, written from the rescue system, with a minute or two of downtime. Nothing
+  renews itself: run `./k18 publish --if-due` daily; it acts in the certificate's last
+  month. One site per server, one IPv4 address from DHCP (and IPv6 if given one: `-6`),
+  GET and HEAD only, requests up to 4 KB, no ranges, TLS 1.3 clients only. The only
+  request headers read are Accept-Encoding and If-None-Match.
 
 It needs a 64-bit processor with rdrand, AES-NI, PCLMULQDQ, SSE4.1, BMI2 and ADX (Intel
 since Broadwell, AMD since Zen), BIOS, UEFI (without Secure Boot) or GRUB, and a
 virtio-net card: a cloud server, or QEMU.
 
-It is a work in progress. `CLAUDE.md` has the rules and current state; `docs/` has the
-internals, commands, server setup and pitfalls.
+A work in progress. `CLAUDE.md` has the rules and current state; `docs/` the internals,
+commands (`docs/commands.md`: every test and tool), server setup and pitfalls.
 
 ## Development
 
 ```bash
-make                 # -> build/os.bin and build/disk.img with the site in www/ (first build makes cert/)
-./measure.sh         # boot in QEMU, fetch with curl (certificate verified), run the hostile client
+make                 # build/os.bin and build/disk.img from www/ (first build makes cert/)
+./measure.sh         # boot in QEMU, fetch with curl (certificate verified), hostile client
 make test            # crypto against pyca/cryptography and the model in tools/ec.py
-tools/outside.sh fetch   # fetch Wycheproof, Valgrind and tlsfuzzer into ext/
-make outside         # crypto against Wycheproof and RFC 6979 vectors
-make ct              # crypto under Valgrind: no branch or address depends on a secret
-unshare -Urn tools/tlsfuzz.sh   # tlsfuzzer against the image
-tools/suite.sh       # all 87 regression runs: loss, reordering, scale, browsers, an 80-file site
-tools/sitetest.sh    # that site alone: every path, every kind of client
-unshare -Urn ./tap.sh ./taprunc.sh 2000 1024 4   # 8,000 connections from 4 source IPs
-gcc -O2 -o build/rawc tools/rawc.c
-unshare -Urn ./tap.sh build/rawc 1000000         # a million plain connections, raw packets
-gcc -O2 -o build/bench tools/bench.c tools/bench_request.c -lssl -lcrypto   # the benchmark client
+tools/suite.sh       # all 87 regression runs
 ```
 
 By hand:

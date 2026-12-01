@@ -2,11 +2,15 @@
 
 ## Reporting a vulnerability
 
-Please do not post suspected vulnerabilities, exploit steps, or proof-of-concept code in a public issue, pull request, or discussion. Report them through [GitHub's private vulnerability reporting form](https://github.com/k18labs/k18/security/advisories/new). Include the affected revision, impact, and steps to reproduce; avoid including real credentials or other people's data.
+Not in a public issue, pull request or discussion: use
+[GitHub's private vulnerability reporting](https://github.com/k18labs/k18/security/advisories/new).
+Give the revision, the impact and how to reproduce it; no real credentials or other
+people's data. If the form is unavailable, ask a repository owner privately for a
+secure route.
 
-If the private form is unavailable, contact a repository owner privately and ask for a secure reporting route. Do not use a public issue for vulnerability details.
-
-Maintainers should acknowledge reports privately, keep the reporter updated while investigating, and coordinate a fix and disclosure date with them. Publish a GitHub Security Advisory after a fix is available, unless the reporter and maintainers agree that a different timeline is safer.
+Maintainers acknowledge privately, keep the reporter informed, agree a fix and a
+disclosure date with them, and publish a GitHub Security Advisory once fixed unless
+both agree another timeline is safer.
 
 ## Credits
 
@@ -22,4 +26,4 @@ Maintainers should acknowledge reports privately, keep the reporter updated whil
   noted that a response index past the table would send memory beyond it (nothing
   stores one). Its probe of a client that does not read led to a9c37d5: such a client
   is served again when it reads, where it waited for a timer.
-- And also thank you to everyone else that had a try on getting the key out!
+- And thank you to everyone else who tried to get the key out.

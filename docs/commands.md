@@ -2,315 +2,271 @@
 
 Every command, script and make variable. When to run which: CLAUDE.md, "Workflow".
 
-## The `k18` tool
+## `./k18`
 
-Full usage is in the comment at the top of `./k18`; what happens on the machine is in
-docs/server.md. Everything it makes is readable by its owner only (umask 077).
+Full usage: the comment at the top of `./k18`; on the machine: docs/server.md. All it
+makes is its owner's only (umask 077).
 
-- `./k18 pack FOLDER [-n NAME] [--san NAME]... [-i IP] [-6 IP6] [-c CERTDIR] [-o OUT]
-  [--plain80] [--hsts SECONDS] [--cache SECONDS] [--header 'Name: value']
-  [--no-compress]` makes OUT/os.bin and OUT/disk.img, and saves its options in
-  OUT/pack.conf. Without `-i` the image uses DHCP. Port 80 redirects to https://NAME/
-  unless `--plain80`. The server ignores the requested name, so every name in the
-  certificate (`--san`) gets the site; pack warns about names CERTDIR's certificate
-  does not cover.
-- `./k18 run [OUT] [-p PORT]` boots the image in QEMU (https://127.0.0.1:8443/,
-  http://127.0.0.1:9443/).
-- `./k18 publish SITE HOST -n NAME [pack's options] [--rescue 'COMMAND'] [--boot
-  'COMMAND'] [--disk DEVICE] [--first] [--if-due] [--days N] [--email ADDRESS]
-  [--staging]`: the machine boots its rescue system, proves it holds the key of the
-  certificate the site was serving, and hands over the key and certificate stored at
-  the end of its disk. If there are none, or the certificate expires within N days
-  (30), lacks a name or is untrusted, a new pair comes from Let's Encrypt. SITE is then
-  packed, written over the disk and booted. Nothing is kept locally. `--if-due` does
-  nothing while the site is up with a certificate valid for more than N days (for
-  `ci/publish.yml`). `--first`: the machine has nothing to prove itself with yet.
-- `./k18 deploy HOST [OUT] [--rescue 'COMMAND'] [--boot 'COMMAND'] [--disk DEVICE]
-  [--first]`: the same last steps for an image packed locally. The machine must hold
-  the key that goes with OUT.
-- `./k18 deploy HOST [OUT] --grub [--persist] [--reset 'COMMAND']`: installs OUT/os.bin
-  beside the server's Linux, booted by GRUB (docs/server.md, "Beside a Linux").
-- `./k18 renew HOST [OUT] [--rescue 'COMMAND' ... | --grub --reset 'COMMAND'] [--days
-  N] [--force] [--dry-run] [--email ADDRESS] [--staging]`: when OUT's certificate
-  expires within N days (30), makes a new key and request locally, has certbot answer
-  the challenge on port 80 of the rescue system (or the server's Linux), repacks OUT
-  from OUT/pack.conf and boots it; if no certificate comes, the old image is booted
-  again. Otherwise it does nothing, so cron can run it daily. `--force`: renew anyway
-  (the private CA's certificate lasts until 2049). `--staging`: Let's Encrypt's test
-  server; the final check then fetches without verifying.
+- `pack FOLDER [-n NAME] [--san NAME]... [-i IP] [-6 IP6] [-c CERTDIR] [-o OUT] [--plain80]
+  [--hsts SECONDS] [--cache SECONDS] [--header 'Name: value'] [--no-compress]`: OUT/os.bin
+  and OUT/disk.img, options saved in OUT/pack.conf. No `-i`: DHCP. Port 80 redirects to
+  https://NAME/ unless `--plain80`. Every name in the certificate (`--san`) gets the site;
+  pack warns of names CERTDIR's certificate lacks.
+- `run [OUT] [-p PORT]`: boots it in QEMU (https://127.0.0.1:8443/, http://127.0.0.1:9443/).
+- `publish SITE HOST -n NAME [pack's options] [--rescue 'COMMAND'] [--boot 'COMMAND']
+  [--disk DEVICE] [--first] [--if-due] [--days N] [--email ADDRESS] [--staging]`: the
+  machine boots its rescue system, proves it holds the key of the certificate the site
+  served, and hands over the key and certificate at the end of its disk. If none, or the
+  certificate expires within N days (30), lacks a name or is untrusted, Let's Encrypt
+  gives a new pair. SITE is packed, written over the disk and booted; nothing is kept
+  locally. `--if-due`: nothing while the site is up with a certificate valid over N days
+  (`ci/publish.yml`). `--first`: nothing to prove itself with yet.
+- `deploy HOST [OUT] [--rescue ..] [--boot ..] [--disk ..] [--first]`: those last steps
+  for an image packed here; the machine must hold OUT's key.
+- `deploy HOST [OUT] --grub [--persist] [--reset 'COMMAND']`: OUT/os.bin beside the
+  server's Linux, started by GRUB (docs/server.md, "Beside a Linux").
+  `tools/deploy.sh [root@]HOST [--reset ..]` does this for `$B/os.bin` (build-hz).
+- `renew HOST [OUT] [--rescue .. [--boot ..] [--disk ..] [--first] | --grub --reset ..]
+  [--days N] [--force] [--dry-run] [--email ADDRESS] [--staging]`: if OUT's certificate
+  expires within N days (30), a new key and request made here, certbot answering on port
+  80 of the rescue system (or the Linux), OUT repacked from pack.conf and booted; no
+  certificate: the old image again. Else nothing (for cron). `--force`: anyway (the
+  private CA's lasts to 2049). `--dry-run`: stop before the server is touched.
+  `--staging`: Let's Encrypt's test server; the final check fetches unverified.
 
-`--rescue`, `--boot`, and `--reset` are trusted operator command strings. k18 executes them
-through the local shell, with the permissions of the user running k18. Use only commands you
-review and trust; do not build these options from network data, pull-request text, or other
-untrusted input. Automation should use fixed, reviewed command strings.
+`--rescue`, `--boot` and `--reset` are run by the local shell as the user running k18:
+fixed, reviewed commands only, never built from network data, pull-request text or other
+untrusted input.
 
-## HAProxy configuration
+## HAProxy
 
-- `python3 tools/haproxy.py -n DOMAIN -c PROXY_PEM -b ADDRESS[=WEIGHT]... [--health-path PATH] [-o FILE]`
-  generates provider-neutral HAProxy configuration; repeat `-b` for each backend. The
-  default weight is 1 (allowed range 1..256), health path is `/`, and output goes to
-  stdout unless `-o` is given. The proxy PEM must contain the public certificate chain
-  and matching private key. HAProxy redirects HTTP to HTTPS, terminates TLS, and checks
-  and balances private HTTP backends on port 80. Pack every backend image with
-  `./k18 pack ... --plain80` and deploy each separately; see docs/server.md, “Balancing
-  several servers”. The generator validates its inputs and writes configuration only;
-  it does not connect to hosts, install/reload HAProxy, or manage proxy state.
+`python3 tools/haproxy.py -n DOMAIN -c PROXY_PEM -b ADDRESS[=WEIGHT]... [--health-path
+PATH] [-o FILE]`: a provider-neutral HAProxy configuration (stdout without `-o`). One
+`-b` per backend, weight 1..256 (1); health path `/`. PROXY_PEM: chain and matching key.
+HAProxy redirects HTTP to HTTPS, ends TLS, checks and balances backends' HTTP on port 80:
+pack each `--plain80` and deploy it alone (docs/server.md, "Balancing several servers").
+It validates its inputs and only writes; it touches no host or HAProxy.
 
 ## Building
 
-- `make` assembles `src/os.asm` into `build/os.bin` and `build/disk.img` with the site
-  of `www/`. The disk (`tools/mkdisk.py`) has the `src/boot.asm` boot sector and a
-  partition with the image and the `src/efi.asm` application, so BIOS and UEFI both
-  boot it. It assembles twice: first to find where the code ends (`build/os.sizing`),
-  then loaded `DELTA` bytes above 1 MiB so the code ends on a page boundary
-  (`build/delta`, passed as `-DDELTA=n`; docs/internals.md, "Memory"). `nasm` by hand
-  needs that define.
-- `make B=dir CERT=dir NAME=n IP=a.b.c.d IP6=addr SITE=folder P80=redirect
-  HSTS=seconds CACHE=seconds HEADERS='Name: value' COMPRESS=0` builds another image:
-  `B` output directory (scripts read it from the environment too), `CERT` certificate
-  directory, `NAME` the name in a generated certificate (`SAN='a b'` adds names), `IP`
-  a fixed address, `IP6` an IPv6 address, `SITE` the folder, `P80` what port 80 does,
-  `HSTS`/`CACHE`/`HEADERS` headers on every file, `COMPRESS=0` no compressed copies.
-  The last five reach the packer through the environment so quotes survive; a `$` in
-  `HEADERS=` is still expanded by make. Only address, names, site and its settings are
-  dependencies: after changing anything else, `make -B`.
+- `make`: `src/os.asm` into `build/os.bin` and `build/disk.img` with the site of `www/`.
+  The disk (`tools/mkdisk.py`): the `src/boot.asm` boot sector and a partition with the
+  image and `src/efi.asm`, for BIOS and UEFI. Assembled twice: once to find where code
+  ends (`build/os.sizing`), then loaded `DELTA` bytes above 1 MiB so it ends on a page
+  (`build/delta`, `-DDELTA=n`, which `nasm` by hand needs; docs/internals.md, "Memory").
+- Variables: `B` output directory (scripts read it from the environment too), `CERT`
+  certificate directory, `NAME` the name of a generated certificate (`SAN='a b'` more),
+  `IP` fixed address, `IP6` IPv6 address, `SITE` folder, `P80=redirect`, and for every
+  file `HSTS=s`, `CACHE=s` (600), `HEADERS='Name: value'`, `COMPRESS=0` (no compressed
+  copies). The last five reach the packer through the environment so quotes survive
+  (make still expands `$`). Only address, names, site and its settings are dependencies:
+  after other changes, `make -B`.
 
 ## Size
 
-The k18 system portion of `os.bin` must be smaller than 18,000 bytes; `make` and CI
-enforce this for DHCP, fixed IPv4, and IPv6 builds. The limit excludes packed site content,
-which is variable, and the bootable disk wrapper.
-
-`python3 tools/sizes.py build/os.lst` prints bytes per routine. In the default one-file
-`www/` example, the release-assurance build measured system sizes of 17,236 bytes with
-DHCP, 16,754 with fixed IPv4, and 17,924 with IPv6. Generated certificate lengths vary
-slightly. These figures include the generated identity and path metadata; packed file
-bytes are excluded. Larger site path tables add system bytes, so the build checks the
-18,000-byte ceiling for each site and configuration. The certificate chain also counts
-toward that limit; check the exact `CERT` and `IP6` combination before deployment because
-a larger chain can make an otherwise valid build exceed the cap. The IPv6 measurement had
-76 bytes of headroom and generally requires a compact certificate.
+The system part of `os.bin` (without the site and the disk) must be under 18,000 bytes;
+`make` (`size-check`) and CI check it for each site and build. The chain and the site's
+path table count: check the actual `CERT` and `IP6` before deploying.
+`python3 tools/sizes.py build/os.lst`: bytes per routine. With the one-file `www/`,
+measured: 17,236 with DHCP, 16,754 with `IP`, 17,924 with `IP6` (76 to spare: a compact
+certificate); the chain makes these vary a little.
 
 ## Reproducible builds
 
-- Every build writes `OUT/made`: commit, assembler, defines, site.inc's numbers, the
-  chain's hash, how the site was packed, and hashes of the image without its key
-  (system, site, both). No secret. `./k18 pack` prints the hashes.
-- `make KEYLESS=1` (or `KEYLESS=1 ./k18 pack ... -c DIR`, DIR holding only server.pem)
-  makes the image without the key: it differs only in the key's 32 bytes.
-- `tools/repro.sh system MADE CHAIN.pem` rebuilds the system part of someone's image
-  from this checkout, their `made` and the chain their server shows (`openssl s_client
-  -showcerts`), and says whether it matches. It needs the assembler `made` names (NASM
-  3.01).
-- `tools/repro.sh` alone (seconds; suite's `repro`): two builds under different folder,
-  umask, time zone, locale and file order are identical; the keyless one differs in 32
-  bytes only; the system part rebuilt from `made` matches.
+- Every build writes `OUT/made` (no secret): commit, assembler, defines, site.inc's
+  numbers, chain hash, how the site was packed, hashes of the image without its key
+  (system, site, both). `./k18 pack` prints the hashes.
+- `make KEYLESS=1` (or `KEYLESS=1 ./k18 pack ... -c DIR`, DIR with only server.pem):
+  the image without the key; it differs only in the key's 32 bytes.
+- `tools/repro.sh system MADE CHAIN.pem`: rebuilds the system part of someone's image
+  from their `made` and the chain their server shows (`openssl s_client -showcerts`) and
+  says whether it matches. Needs the assembler `made` names (NASM 3.01).
+- `tools/repro.sh` (seconds; suite's `repro`): two builds under different folder, umask,
+  time zone, locale and file order are identical; the keyless one differs in 32 bytes;
+  the system rebuilt from `made` matches.
 
 ## Packing
 
-`tools/pack.py FOLDER OUT` (run by `make`) stores each file as its full response,
-found through a hash table of paths.
-
-- A folder's `index.html` is served at the folder's name with a slash; without it,
-  a redirect. `404.html` serves unknown paths. Dot names are left out, except
-  `.well-known`.
-- A file's other forms follow it: its 304 (the ETag is 16 hex digits of a hash of the
-  whole response), gzip and brotli, each with its own ETag and 304. A compressed form
-  is kept if it saves a record and a tenth of the length. Brotli comes from the Python
-  module, libbrotlienc or the command; without any, gzip only. `Vary: Accept-Encoding`
-  is on every file with more than one form.
+`tools/pack.py FOLDER OUT` (run by `make`): each file as its full response, found by a
+hash table of paths.
+- A folder's `index.html` is served at the folder's name with a slash; without it, a
+  redirect. `404.html` for unknown paths. Dot names left out except `.well-known`.
+- Each file has a 304 (ETag: 16 hex digits of a hash of the response), gzip and brotli,
+  each with its own ETag and 304. A compressed form stays if it saves a record and a
+  tenth. Brotli from the Python module, libbrotlienc or the command, else gzip only.
+  `Vary: Accept-Encoding` on files with more than one form.
 - The 404 has every header but Cache-Control. A folder's redirect, the 405 and the 400
-  have HSTS; port 80 has none.
-- OUT/site.json lists what each path must return (for the tests); OUT/page80.bin is
-  port 80's response.
-
-## Test suite
-
-`tools/suite.sh [JOBS] [name...]` runs everything below (87 runs, twenty minutes; logs
-in `$LOGS`, named on its last line). `SMP=1` or `SMP=4` in front for other than 2
-processors. One failed connection is a FAIL. On a loaded host `raw1m_20k` can time out
-a few hundred of a million connections: rerun it alone before believing it.
+  have HSTS; port 80 none.
+- OUT/site.json: what each path must return (tests); OUT/page80.bin: port 80's response.
 
 ## Running images
 
-- `EFI=1` in front of anything that starts QEMU boots by UEFI (OVMF from
-  `/usr/share/ovmf/OVMF.fd` or `OVMF`). The suite's `measure_efi` and `site_efi` do
-  this.
-- KVM is used when /dev/kvm exists; `KVM=0` emulates (read when `tools/vm.sh` is
-  sourced).
-- `unshare -Urn ./tap.sh COMMAND`: a tap interface in a throwaway user and network
-  namespace. The guest is 10.0.2.15, from its image or `tools/dhcpd.py`, which tap.sh
-  starts. `DHCPD='COMMAND'` another DHCP server; `DHCPD=none` none (`STATIC=1`: the
-  image has a fixed address, wait for it). Also in front of tap.sh: `DELAY=20` ms to
-  the guest; `REORDER=25` % of packets to the guest overtake the rest; `MON=path`
-  QEMU's monitor on a unix socket (`info registers`, `xp /16xw ADDRESS`); `LOSS`,
-  `MTU`, `SMP`, `MEM` as in the load test.
+- `EFI=1` before anything that starts QEMU: UEFI (OVMF from `/usr/share/ovmf/OVMF.fd` or
+  `OVMF`; suite's `measure_efi`, `site_efi`). KVM if /dev/kvm exists; `KVM=0` emulates
+  (read when `tools/vm.sh` is sourced).
+- `unshare -Urn ./tap.sh COMMAND`: a tap in a throwaway user and network namespace; the
+  guest is 10.0.2.15, from its image or `tools/dhcpd.py`, which tap.sh starts.
+  `DHCPD='COMMAND'` another server, `DHCPD=none` none (`STATIC=1`: fixed address, wait
+  for it). Also: `DELAY=20` ms to the guest, `REORDER=25` % to the guest overtake,
+  `MON=path` QEMU's monitor on a unix socket (`info registers`, `xp /16xw ADDRESS`),
+  `LOSS`, `MTU`, `SMP`, `MEM` as in the load test.
 - `tools/pcap.py FILE CLIENT_IP [PORT]`: one connection from a capture, a line a packet.
+- `tools/tlsprobe.sh HOST[:PORT] [CAFILE]`: a scanner's questions one at a time (each
+  version, TLS 1.3 suite and key share group) and the server's answers.
 
-## Basic checks
+## Tests
 
-- `./measure.sh` (ten seconds) builds, boots and checks with curl: chain and name,
-  new connections and keep-alive, AES-128-GCM, "handshake failure" for ChaCha20 or
-  AES-256 only, a P-256 key share, port 80, an unknown path, HEAD, refusal without our
-  CA. Then `tools/abuse.py`: forged, replayed and truncated records and bad
-  ClientHellos are ignored; every ClientHello rule has its alert; other methods get
-  405; a record without a content type closes; split and pipelined requests on port
-  80. The guest's 443 is 127.0.0.1:`PORT` (8443), its 80 `HPORT` (PORT + 1000). It
-  reads `NAME`, `SITE`, `P80`, `HSTS` like make.
-- `./browsers.sh`: Firefox and Chrome with our CA trusted in throwaway profiles (no
-  certificate error flags in Chrome's net-log), and Chrome refusing without it. Run
-  after any TLS, certificate, TCP or HTTP change.
+- `tools/suite.sh [JOBS] [name...]`: everything below (87 runs, twenty minutes, 4 at a
+  time; logs in `$LOGS`, named on the last line). `SMP=1`/`SMP=4` for other than 2
+  processors. One failed connection is a FAIL. On a loaded host `raw1m_20k` can time out
+  a few in a million: rerun it alone (`tools/suite.sh 1 raw1m_20k`) before believing it.
+- `./measure.sh` (ten seconds): builds, boots, checks with curl: chain and name, new and
+  kept connections, AES-128-GCM, "handshake failure" for ChaCha20 or AES-256 only, a
+  P-256 key share, port 80, an unknown path, HEAD, refusal without our CA. Then
+  `tools/abuse.py`: forged, replayed, truncated records and bad ClientHellos ignored;
+  every ClientHello rule has its alert; other methods 405; a record without content
+  type closes; split and pipelined requests on port 80. Guest 443 is 127.0.0.1:`PORT`
+  (8443), 80 `HPORT` (PORT + 1000). Reads `NAME`, `SITE`, `P80`, `HSTS` like make.
+- `./browsers.sh`: Firefox and Chrome trusting our CA in throwaway profiles (no
+  certificate error flags in Chrome's net-log), Chrome refusing without it. After any
+  TLS, certificate, TCP or HTTP change.
+- `tools/k18test.sh`: `./k18 pack`, `run` and `renew` without a server (a self-signed
+  certificate from elsewhere, HSTS, a header of its own, port 80's redirect).
+- `unshare -Urn tools/hosttest.sh` (two and a half minutes; `host`): `publish`, `deploy`,
+  `renew` against a simulated machine (disk a file, rescue system this shell with tools
+  replaced, ssh a script, boot a QEMU). 28 checks. `V=1` shows the tool's output.
 
-## Site test
+### Site test
 
 `tools/sitetest.sh [quick]`, or `unshare -Urn tools/sitetest.sh tap [quick]` with
-`LOSS=3`, `REORDER=25`, `MTU=600`, `SMP=n` in front. It builds an image with the site
-of `tools/mksite.py` (80 files with sizes around every record boundary, names that
-need escaping, a folder, one 1.5 MiB file) and `tools/sitecheck.py` checks every path
-with many kinds of client: GET and HEAD, small segments, slow readers, compression in
-every spelling of Accept-Encoding, every ETag form, unknown paths, other methods, no
-Host, requests in pieces or over 4 KB, half-closes, clients that disappear.
+`LOSS=3`, `REORDER=25`, `MTU=600`, `SMP=n`: an image with `tools/mksite.py`'s site (80
+files around every record boundary, names needing escapes, a folder, a 1.5 MiB file);
+`tools/sitecheck.py` checks every path with many clients: GET and HEAD, small segments,
+slow readers, every Accept-Encoding spelling, every ETag form, unknown paths, other
+methods, no Host, requests in pieces or over 4 KB, half-closes, vanishing clients.
+`NOTSO=1` image never asks for TSO (tap uses it, QEMU's user network not); `SUITES=`
+what clients offer; `ONLY=text` checks with that in their name; `BIG=n` MiB large file;
+`NOBUILD=1` existing image; `GONE=1` (tap; `site_gone`, three minutes): a client vanishes
+mid-file, the RST must come 50 to 170 s later, and one that only stopped reading still
+gets its file. `HOST=a.b.c.d PORT=443 B=build-hz python3 tools/sitecheck.py quick`:
+against a server.
 
-- `NOTSO=1`: an image that never asks for TSO (tap uses TSO, QEMU's user network not).
-- `SUITES=...`: the cipher suites clients offer. `ONLY=text`: only checks with that in
-  their name. `BIG=n`: the large file is n MiB. `NOBUILD=1`: use the existing image.
-- `GONE=1` (tap; suite's `site_gone`, three minutes): a client vanishes mid-file; the
-  server's RST must appear 50 to 170 s later, and a client that only stopped reading
-  must still get its file.
-- `HOST=a.b.c.d PORT=443 B=build-hz python3 tools/sitecheck.py quick`: the same against a
-  server.
+### Network tests
 
-## Test-only make variables
+A bare script, or `...`, runs as `unshare -Urn ./tap.sh COMMAND`; variables go in front.
 
-- `ISNTOP=n ISNBITS=b`: fix the top b bits (12) of every initial sequence number, so
-  sequence numbers cross 2^31 or 2^32 (suite's `*isn*`, `site_wrap*`).
-- `KEYLIFE=n`, `STLIFE=n`: a key seals 2^n records; a client may send 2^n
-  (`site_keylife`).
-- `WXTEST=n`: do one thing that must stop the machine (`tools/wxtest.sh`, suite's
-  `wx`): 1-5 and 9-11 what the page tables forbid (writing code or site, executing the
-  stack, the first and last `ret` byte in the site, a packet buffer, just past the
-  code, what a loader left); 12 the processor start page is empty; 6 and 7 a fault on
-  the first and another processor; 8 a repeating random generator. `WXOPEN=1` is the
-  control. `WXPAD=1`: 64 more bytes of code, for an image that would sit at exactly
-  1 MiB.
-- `WIN=n`: initial congestion window (10). `NOTSO=1`: one segment per frame.
-- `BIGSH=n`: 2^n TSO buffers per processor (3); 0 or 1 tests waiting for the device.
-- `RACE=n`: stalls what two processors do to each other (`tools/racetest.sh`).
-- `CAP=n`: at most n slots per connection table. `IDLE=n`: a connection quiet for more
-  than n × 64 s may be replaced (64). `TSHARE=n`: the TLS table gets 1/2^n of memory.
-- `DEBUG=n`, `DHMAX=n`: see Debugging.
+- `./taprunc.sh [PER] [BASE_PORT] [W]`: the load test. `tools/tapc.c` (epoll, OpenSSL,
+  verifying chain and name) opens PER connections from each of W addresses (10.0.2.32
+  up, W ≤ 32) at once and fetches over each at the end. Before `unshare`: `LOSS=1` (%
+  each way), `MTU=n`, `TIMEOUT=10`, `SUITES=`, `NOMARK=1` (no fetches between),
+  `PLAIN=1 INFLIGHT=64` (port 80), `SMP=n` (2), `MEM=n` MiB (256), `KEX=P-256:X25519`
+  (a HelloRetryRequest each), `V6=1` (IPv6; also for `sitetest.sh tap`: the `*6*` runs).
+- `build/rawc N [W]` (`gcc -O2 -o build/rawc tools/rawc.c`): the scale test. N plain
+  connections from raw packets, W in flight (512; thousands overflow the guest's ring on
+  purpose), each opened and fetched, then all again; prints resets and timeouts.
+  `MEM=4096` for more memory. Run twice in one VM, returning clients must count as new.
+- `make B=build-small CAP=1024`, then `B=build-small ... python3 tools/churn.py [HELD]
+  [LOOPS]`: connections ending five ways free their slots. `FLOOD=n`: packets from
+  nonexistent clients (`tools/flood.py`) take none. With `IDLE=0`, quiet ones may be
+  replaced.
+- `make B=build-small-idle1 CAP=1024 IDLE=1`, then `B=build-small-idle1 ...
+  tools/idletest.py` (three minutes; `idle`): with port 80's table full, new connections
+  replace quiet ones, not the 32 that kept talking.
+- `tools/acktest.py` (seconds; `ack`): segments in a client's name that are not its, on
+  80 and 443: MSS below 216, acks for unsent data, far sequence numbers, returning
+  ports, RSTs off by one. A connection with 21 of them sent into it must still work.
+  Without these rules 15 of the 29 checks fail.
+- `unshare -Urn tools/dhcptest.sh` (a minute; `dhcp`, `dhcp_smp4`): the DHCP client
+  against `tools/dhcptest.py`: retries with new IDs, ignores malformed answers and ones
+  not to its question, takes only the offering server's yes for the offered address,
+  renews at half the lease, handles a NAK, survives 13,000 damaged answers. `real` (80 s;
+  `dhcp_dnsmasq`): against dnsmasq. `static_*` runs: `IP=10.0.2.15`, no DHCP server.
+- `unshare -Urn tools/racetest.sh 1` (`2`, `3`; `race*`): images built `RACE=n`, two
+  processors racing for a slot; the loser gets nothing.
+- `B=build-site6 ... tools/v6test.py` (seconds; `v6`): `IP6=fd00:15::15`, frame by frame:
+  neighbour discovery, SYNs for us and not, a file in 1,220-byte records, 3,000
+  malformed frames.
+- `B=build-site DELAY=300 ... tools/rtttest.py` (15 s; `rtt`): over 300 ms without loss
+  nothing is sent twice.
+- `SMP=3 MON=/tmp/k18mon ... tools/cputest.py` (`cpus3`): exactly the processors taking
+  no frames are halted.
+- `tools/bneck.sh` (image `NOTSO=1`): a bottleneck of `BRATE` Mbit/s (20), `BQUEUE`
+  packets (60), `BDELAY` ms each way (25), `BLOSS` % (0), `BREORDER` % with `BGAP` (5),
+  `BSEED`; fetches a large file, reports time and drops. `CAP=file` captures,
+  `tools/tl.py file` prints a timeline. `tools/bnecktest.sh`: two paths with time limits
+  (`bneck`).
 
-## Network tests
+### Fuzzing and outside vectors
 
-- `unshare -Urn ./tap.sh ./taprunc.sh [PER] [BASE_PORT] [W]`: the load test.
-  `tools/tapc.c` (epoll and OpenSSL, verifying chain and name) opens PER connections
-  from each of W source addresses (10.0.2.32 up, W ≤ 32), all at once, and fetches over
-  each at the end. In front of `unshare`: `LOSS=1` (% each way), `MTU=n`, `TIMEOUT=10`,
-  `SUITES=...`, `NOMARK=1` (no intermediate fetches), `PLAIN=1 INFLIGHT=64` (port 80),
-  `SMP=n`, `MEM=n` (default 2, 256 MiB), `KEX=P-256:X25519` (a HelloRetryRequest each).
-- `unshare -Urn ./tap.sh build/rawc N [W]` (`gcc -O2 -o build/rawc tools/rawc.c`): the
-  scale test. N plain connections from raw
-  packets, W in flight (512; thousands overflow the guest's ring on purpose), each
-  opened and fetched, then all again. `MEM=4096` in front for more memory. Prints
-  resets and timeouts. Run twice in one VM, returning clients must be taken as new.
-- `make B=build-small CAP=1024`, then `B=build-small unshare -Urn ./tap.sh python3
-  tools/churn.py [HELD] [LOOPS]`: connections that end five ways free their slots.
-  `FLOOD=n` in front: packets from nonexistent clients (`tools/flood.py`) take none.
-  With `IDLE=0`, quiet connections may be replaced.
-- `make B=build-small-idle1 CAP=1024 IDLE=1`, then `B=build-small-idle1 unshare -Urn
-  ./tap.sh python3 tools/idletest.py` (three minutes; suite's `idle`): with port 80's
-  table full, new connections replace quiet ones but not the 32 that kept talking.
-- `unshare -Urn ./tap.sh python3 tools/acktest.py` (seconds; suite's `ack`): segments in
-  a client's name that are not the client's, on ports 80 and 443: an MSS below 216, acks
-  for data never sent, sequence numbers far away, returning ports, RSTs off by one. A
-  real connection with 21 such segments sent into it must still work. Controls: without
-  these rules 15 of the 29 checks fail.
-- `unshare -Urn tools/dhcptest.sh` (a minute; suite's `dhcp`, `dhcp_smp4`): the DHCP
-  client against `tools/dhcptest.py`: retries with new IDs, ignores answers that are not
-  to its current question or malformed, takes only the offering server's yes for the
-  offered address, renews at half the lease, handles a NAK, survives 13,000 damaged
-  answers. `... dhcptest.sh real` (80 s; `dhcp_dnsmasq`): against dnsmasq. The suite's
-  `static_*` runs use `IP=10.0.2.15` with no DHCP server.
-- `unshare -Urn tools/racetest.sh 1` (and `2`, `3`; suite's `race*`): images built
-  `RACE=n` in which two processors race for a slot; the loser must get nothing.
-- `B=build-site6 unshare -Urn ./tap.sh python3 tools/v6test.py` (seconds; suite's `v6`):
-  an image with `IP6=fd00:15::15`, frame by frame: neighbour discovery, SYNs for us and
-  not for us, a file in 1,220-byte records, 3,000 malformed frames. `V6=1` in front of
-  `taprunc.sh` and `tools/sitetest.sh tap` uses IPv6 (suite's `*6*` runs).
-- `B=build-site DELAY=300 unshare -Urn ./tap.sh python3 tools/rtttest.py` (15 s; suite's
-  `rtt`): over a 300 ms round trip without loss, nothing may be sent twice.
-- `SMP=3 MON=/tmp/k18mon unshare -Urn ./tap.sh python3 tools/cputest.py` (suite's
-  `cpus3`): exactly the processors that take no frames are halted.
-- `tools/bneck.sh` (inside tap.sh, image built `NOTSO=1`): a bottleneck of `BRATE`
-  Mbit/s, `BQUEUE` packets, `BDELAY` ms each way, `BLOSS` % loss; fetches a large file
-  and reports time and drops. `CAP=file` captures; `tools/tl.py file` prints a
-  timeline. `tools/bnecktest.sh` runs two paths with time limits (suite's `bneck`).
-- `unshare -Urn tools/hosttest.sh` (two and a half minutes; suite's `host`): `./k18
-  publish`, `deploy` and `renew` against a simulated machine (disk a file, rescue
-  system this shell with its tools replaced, ssh a script, boot a QEMU). 28 checks.
-  `V=1` shows the tool's output.
-
-## Fuzzing and external test vectors
-
-`tools/outside.sh fetch` downloads what these need into `ext/` (not in git).
-
-- `make outside` (a second): Wycheproof's X25519, AES-128-GCM and HMAC-SHA256 vectors,
-  RFC 6979's P-256 signatures, OpenSSL for edge-case nonces (`test/outside.py`).
+`tools/outside.sh fetch` gets what these need into `ext/` (`EXT`; not in git).
+- `make outside` (a second): Wycheproof's X25519, AES-128-GCM, HMAC-SHA256; RFC 6979's
+  P-256 signatures; OpenSSL for edge-case nonces (`test/outside.py`).
 - `make ct` (ten seconds): the host build under Valgrind with every secret undefined;
   six planted violations must be caught (`test/ct.c`).
 - `unshare -Urn tools/tlsfuzz.sh [NAME...]` (three minutes): 30 tlsfuzzer TLS 1.3
-  scripts, 1,300 conversations. The server must serve after each; a conversation may
-  fail only where `tools/tlsfuzz.sh` names the shortcut that causes it. `tools/tlsfuzz.py
-  SCRIPT -h HOST -p PORT` runs one.
-- `unshare -Urn ./tap.sh python3 tools/hellofuzz.py [N] [SEED]` (a minute; suite's
-  `hellofuzz`): 20,000 randomly damaged ClientHellos; a real client must connect after
-  every 500.
-- `unshare -Urn ./tap.sh python3 tools/rawtest.py [SEED]` (seconds; suite's
-  `rawframes`): 3,200 frames malformed below TCP. The machine must survive.
+  scripts, 1,300 conversations; the server must serve after each, and one may fail only
+  where `tools/tlsfuzz.sh` names the shortcut. `tools/tlsfuzz.py SCRIPT -h HOST -p
+  PORT`: one.
+- `tools/hellofuzz.py [N] [SEED]` (tap, a minute; `hellofuzz`): 20,000 damaged
+  ClientHellos; a real client must connect after every 500.
+- `tools/rawtest.py [SEED]` (tap, seconds; `rawframes`): 3,200 frames malformed below
+  TCP; the machine survives.
 
-## Crypto unit tests
+### Unit tests
 
-- `make test`: the asm crypto (`-DHOST`, `test/test_asm.c`, `test/test_crypto.py`)
-  against pyca/cryptography and against the model, then `tools/ec.py` itself.
-- `make B=build build/test_csum`: checksum routine vs. a byte-wise reference for lengths 1–2048,
-  including odd padded tails and carry wraparound. The checksum helper is included in the
-  host test object only; its production instructions stay at their original include site.
-- `make bench`: the same object timed natively, down to one multiplication and one
-  record, plus 20-byte, 32-byte, and 1,460-byte checksum inputs. These are isolated timings,
-  not a network-throughput promise; no noisy threshold is used in CI.
+- `make test`: `tools/ec.py`, `test/test_select.py`, the asm crypto (`-DHOST`,
+  `test/test_asm.c`, `test/test_crypto.py`) against pyca/cryptography and the model,
+  `build/test_csum` (checksum against a byte-wise reference, lengths 1–2048, odd tails,
+  carry wrap; the helper is in the host object only), `test_bench_request`.
+- `make bench`: that object timed natively: one multiplication, one record, 20-, 32- and
+  1,460-byte checksums. Isolated timings, no CI threshold.
+
+## Test-only make variables
+
+- `ISNTOP=n ISNBITS=b`: fix the top b bits (12) of every ISN, to cross 2^31 or 2^32
+  (`*isn*`, `site_wrap*`).
+- `KEYLIFE=n`, `STLIFE=n`: a key seals 2^n records; a client may send 2^n (`site_keylife`).
+- `WXTEST=n` (`tools/wxtest.sh`, `wx`): one thing that must stop the machine: 1-5 and
+  9-11 what the page tables forbid (writing code or site, executing the stack, the first
+  and last `ret` byte in the site, a packet buffer, just past the code, what a loader
+  left); 12 the processor start page is empty; 6 and 7 a fault on the first and another
+  processor; 8 a repeating random generator. `WXOPEN=1` the control. `WXPAD=1`: 64 more
+  bytes of code, for an image that would sit at exactly 1 MiB.
+- `WIN=n` initial congestion window (10). `NOTSO=1` a segment a frame. `BIGSH=n` 2^n TSO
+  buffers per processor (3; 0 or 1 tests waiting for the device). `RACE=n` stalls what
+  two processors do to each other (`tools/racetest.sh`).
+- `CAP=n` at most n slots per connection table. `IDLE=n` a connection quiet over n × 64 s
+  may be replaced (64). `TSHARE=n` the TLS table gets 1/2^n of memory (3).
+- `DEBUG=n`, `DHMAX=n`, `LIFE=n`: Debugging.
 
 ## Benchmarks
 
-- `tools/bench.c` (`gcc -O2 -o build/bench tools/bench.c tools/bench_request.c -lssl -lcrypto`): P processes
-  with W connections each, for T seconds; each connects, handshakes, fetches `KA` times,
-  is reset and made again. `DST=ip:port`, `PLAIN=1`, `KA=1000000` for kept connections,
-  `SUITES`, `KEX` (`'*X25519MLKEM768:*X25519'` is a browser's ClientHello), `CA=file`
-  to verify, `TIMEOUT` (10 s). `BENCH_METHOD=HEAD`, `BENCH_PATH=/docs/`, and
-  `BENCH_HEADERS='Accept-Encoding: gzip\nIf-None-Match: "tag"'` select the request;
-  the default is `GET /`. Prints rates, errors, timeouts and latency percentiles.
-- `bench/run.sh IP`, `bench/files.sh IP [all]`, `bench/busy.sh IP ENV...` (with a
-  `DEBUG=2` image), `bench/hold.sh`: see bench/README.md.
-- For a repeatable end-to-end comparison, build both revisions on the same x86-64 host and
-  run `bench/compare.sh BASELINE_SHA CANDIDATE_SHA`. For a live backend, `bench/run.sh IP`
-  profiles new TLS handshakes and kept-connection HTTP/TLS at several connection counts;
-  use a separate nearby load generator and server to avoid measuring contention on one host.
-- CI and release assurance share exact direct package versions in
-  `.github/apt-packages.env`. This pins the named tool packages, while GitHub's hosted runner
-  image and transitive apt dependencies can still change. Refresh the pins deliberately
-  when updating the runner; do not treat this as a fully hermetic build.
-- `tools/load.py` (through slirp, `PORT=`): `hold N`, `burst K`, `seq N`, `ka N`. Start a
-  VM first: `source tools/vm.sh; boot` with `B`, `PORT` and `IMG=$B/os.bin` set.
+- `tools/bench.c` (`gcc -O2 -o build/bench tools/bench.c tools/bench_request.c -lssl
+  -lcrypto`): P processes, W connections each, T seconds; each connects, handshakes,
+  fetches `KA` times, is reset and made again. `DST=ip:port`, `PLAIN=1`, `KA=1000000`
+  (kept connections), `SUITES`, `KEX` (`'*X25519MLKEM768:*X25519'` is a browser's),
+  `CA=file` to verify, `TIMEOUT` (10 s), `BENCH_METHOD=HEAD`, `BENCH_PATH=/docs/`,
+  `BENCH_HEADERS='Accept-Encoding: gzip\nIf-None-Match: "tag"'` (default `GET /`).
+  Prints rates, errors, timeouts, latency percentiles.
+- `bench/run.sh IP`, `bench/files.sh IP [all]`, `bench/busy.sh IP ENV...` (a `DEBUG=2`
+  image), `bench/hold.sh`, `bench/compare.sh BASELINE CANDIDATE` (two revisions built
+  on one x86-64 host): bench/README.md.
+- `.github/apt-packages.env`: the direct package versions CI and release assurance
+  share; refresh them on purpose with the runner. Its image and transitive dependencies
+  still change: not hermetic.
+- `tools/load.py` (through slirp, `PORT=`): `hold N`, `burst K`, `seq N`, `ka N`, after
+  `source tools/vm.sh; boot` with `B`, `PORT`, `IMG=$B/os.bin`.
 
 ## Debugging
 
-- `make B=build-dbg DEBUG=1`: the end of port 80's page shows six 16-bit hex counters of
-  the processor that answered: bad frames, cycles per frame, connections refused and
-  frames lost, early segments, retransmissions, RSTs sent. The first two digits are
-  processors taking frames minus 1, and which one answered. `DEBUG=2`: counters 4 and 6
-  are idle loop turns (× 4,096) and time (× 2^24 cycles). `DEBUG=3`: DHCP requests sent
-  and yeses accepted; `DHMAX=n` caps leases at n seconds. Not for images that are
-  measured or kept running.
-- `python3 tools/jcc.py build/os.lst [ROUTINE...]` lists jumps that cross or end on a
-  32-byte boundary (make runs it for `HOT`'s routines). `... mask ROUTINE` gives the
-  start addresses where a routine has none, as `HOT` takes them; `fit` also shows what
-  would lie on a boundary; `ROUTINE:loops` counts only jumps in loops.
+- `make B=build-dbg DEBUG=1`: port 80's page ends in six 16-bit hex counters of the
+  answering processor: bad frames, cycles per frame, connections refused and frames
+  lost, early segments, retransmissions, RSTs sent; first two digits: processors taking
+  frames minus 1, and which answered. `DEBUG=2`: counters 4 and 6 are idle turns
+  (× 4,096) and time (× 2^24 cycles). `DEBUG=3`: DHCP requests sent and yeses taken;
+  `DHMAX=n` caps leases at n seconds. `LIFE=n`: reset after about n minutes (at 2.1
+  GHz). Not for measured or kept images.
+- `python3 tools/jcc.py build/os.lst [ROUTINE...]`: jumps crossing or ending on a 32-byte
+  boundary (make runs it for `HOT`). `mask ROUTINE`: start addresses where a routine has
+  none, as `HOT` takes them; `fit` also shows what would lie on a boundary;
+  `ROUTINE:loops` only jumps in loops.

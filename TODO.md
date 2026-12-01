@@ -1,90 +1,52 @@
-﻿# TODO
+# TODO
 
-Ordered by priority. Performance and image size work comes first; protocol and tooling edge cases follow.
+Open items first. The measurements behind the decided ones are in git history
+(`TODO-performance.md`).
 
-## 1. Handshake CPU and bulk-sealing performance
+## Open
 
-### [x] Reduce `straight()` size and work
+- **Confirm licensing and ownership.** `LICENSE` is Apache-2.0 (keep it: its patent
+  grant helps). Confirm the owners may license all included code and contributors
+  granted the rights; record the ownership and contribution policy.
+- **Require review and CI on `main`.** Branch protection or a ruleset: pull requests,
+  one approval, passing CI, stale approvals dismissed. Security-sensitive changes need a
+  reviewer who knows the subsystem. Add the broader regression suite to CI where practical.
+- **Vulnerability handling.** Use private security advisories for confirmed
+  vulnerabilities; coordinate fix and disclosure with the reporter (`SECURITY.md`).
+- **Collaborative development.** Separate reusable contribution rules in `CLAUDE.md`
+  from personal workflow and push authorization. A contributor guide: subsystem
+  owners and reviewers, required tests per subsystem.
+- **Releases.** Versioned downloads with checksums and build provenance; compatibility,
+  release notes, support policy.
+- **Measure on the target CPUs.** Deferred from merged work: `rdrand` cost per handshake
+  (about 42,000 cycles on Zen 2, PR #22) on Zen 2 and Skylake; SACK recovery (PRs #23,
+  #25) and the 128 KiB post-loss cap (PR #39) on the cx23 (results so far are QEMU TCG
+  and CI netem only; if the cx23 contradicts the cap, go back to the old limit).
+  A software generator needs a reviewed reseed and failure model before it serves
+  handshake secrets.
+- **Lossy high-latency paths.** At 100 ms and 1% loss a 6 MiB download takes about
+  26 s against 6 s without loss. Trace which recovery path takes the time (a packet
+  capture with `tools/tl.py`: TShark's RTO labels were SACK repairs, and Linux client
+  counters do not see our retransmissions) before changing retransmission, congestion
+  control or pacing. Keep the file hash checked in every case.
+- **Pacing for shallow queues.** A 10-packet queue at 50 ms takes 34 s for 6 MiB (4.3 s
+  with a 60-packet queue). Revisit only with a signal that tells capacity from delay and
+  queue, and keep it only if it costs nothing at 1.2 GB/s on the cx23.
 
-Target: about 77 fewer bytes and about 5,000 fewer uops per handshake in `straight()` (`step.inc`).
+## Decided
 
-- `tools/ec.py::straight()` tracks the operand registers across calls, uses register copies for chained operands, and avoids reloading operands preserved by field operations. `src/curves.asm::xdh` starts the clamped-scalar ladder at bit 254.
-
-### [x] Remove `loop` from hot loops on Skylake
-
-Target: eliminate 3,076 microcoded loop iterations per handshake, about 15,000+ cycles or 4% of a roughly 400k-cycle server handshake on Skylake. On Skylake, `loop rel8` uses un-fused microcode at about 6–7 cycles per iteration, compared with about one cycle for fused `dec ecx; jnz`.
-
-- `src/curves.asm::cswap` and `src/sha.asm::hmac`/`shaout` use `dec ecx; jnz` in the relevant hot loops.
-
-### [x] Reuse sealing setup for bulk TSO records
-
-Target: about 15% faster bulk sealing in `sendrun` and `seal`, for roughly 15–20 bytes of code.
-
-`src/send.asm::sendrun` uses `seal_prime` for the first record to set up `RK` and all eight GHASH powers in `HTAB`. Later records use `seal_cached` to reuse that setup. The stated performance target is an estimate and was not remeasured in this documentation update.
-
-Evidence: the implementation is present in `tools/ec.py`, `src/curves.asm`, `src/sha.asm`, `src/send.asm`, and `src/aesgcm.asm`. These optimizations predate this TODO update; no new performance measurements are claimed here.
-
-## 2. Image size: nop elimination
-
-Target: remove most of the 78–96 bytes of HOT padding by reordering standalone crypto routines.
-
-- [x] Keep narrow-mask `vm` (`HOT 0x03000000`, offsets 24 and 25 only) first to pin the mod-32 phase of everything after it.
-- [x] Interleave non-HOT routines (`sign`, `rand`, `stock`, `binv`, `hmac`, `expand`, `keys`, `sha256`, `ecinit`) around HOT entries while preserving the `shaend` → `shablk` fallthrough; the combined layout removes all but 2 bytes of HOT padding.
-- [x] Trim two safe instructions in `src/aesgcm.asm`: materialize the `0xC2...00` mask with `push -62; pop r8; shl r8, 56`, and use `add esi, 16` for the low `SB` address.
-
-First result: moving the `sha.asm` include before `aesgcm.asm` saved 8 bytes in the default image. With NASM 3.01 and the same certificate and site, the baseline image was 17,739 bytes and this order built to 17,731 bytes, with HOT padding reduced from 58 to 50 bytes. Moving `seal_cached` across the AES hot routines failed the JCC alignment check and was reverted.
-
-Additional result: moving `ecinit` after `inv` in `src/curves.asm` saves 32 bytes from the 17,731-byte image (to 17,699 bytes), with HOT padding reduced from 50 to 18 bytes.
-
-Combined layout result: `src/curves.asm`, `src/sha.asm`, and `src/aesgcm.asm` place standalone routine fragments around HOT entries, leaving `shaend` directly before `shablk`. With NASM 3.01 and the same certificate and site, the image is 17,683 bytes: 56 bytes below the 17,739-byte original baseline, and HOT padding is 2 bytes (the pinned `vm` pad). JCC and `make test` pass; `make outside` passes the Wycheproof and ECDSA checks. `make ct` was not verified because Valgrind's headers are unavailable in the environment. `measure.sh` fails on the hostile-client run with `ConnectionError("closed")`; the same failure was reproduced on the unmodified `acca4433` baseline, so no measure result is claimed.
-
-## 3. Protocol and tooling edge cases
-
-### Port 80 pipelined-request delay
-
-- [x] Check `ooent` on the pure-ACK path and release a parked pipelined request promptly.
-
-### IPv6 SYN-ACK MSS
-
-- [x] Advertise MSS 1,220 in IPv6 SYN-ACKs to match the server's segment cap and IPv6 minimum MTU.
-
-### CLI edge cases
-
-- [x] Keep IP addresses in the SAN and out of the Subject CN when creating a key request.
-- [x] Allow failed first forced renewal cleanup to continue when there is no old key to restore.
-
-Evidence: `tools/v6test.py` checks the IPv6 SYN-ACK MSS; `tools/k18test.sh` covers the IP-CN and failed-first-renewal cases. Those scripts were inspected but not completed here: Windows Bash could not run the checked-in CRLF script with its expected path handling. The port 80 ACK path was verified in `src/tcp.asm`.
-
-### Brotli selection in `tools/pack.py`
-
-- [x] Evaluate Brotli independently of the gzip threshold and keep it only when it reduces wire records, as implemented in `tools/pack.py`.
-
-Evidence: `test/test_pack.py::BrotliSelectionTests` covers Brotli qualifying when gzip misses and omitting Brotli when it does not save another wire record.
-
-## 0. Governance and project readiness
-
-### P0: Confirm licensing and ownership
-
-- The repository already contains `LICENSE` with Apache-2.0 terms. Confirm the project owners have authority to license all included code and that contributors have granted the needed rights; record the ownership and contribution policy.
-- Keep Apache-2.0 unless the owners decide a different distribution model is intended. Its express patent grant is a useful property for this project.
-
-### P0: Require pull-request review and CI
-
-- Active GitHub workflows now exist in `.github/workflows/`, including a build and crypto-test CI workflow. Keep required checks enabled and add the broader regression suite where practical.
-- Configure GitHub branch protection or a ruleset for `main`: require pull requests, at least one approval, passing CI, and dismissal of stale approvals after new commits.
-- Make review mandatory for security-sensitive changes and require a reviewer familiar with the affected subsystem before merging.
-
-### P0: Improve vulnerability handling
-
-- `SECURITY.md` directs researchers to GitHub private vulnerability reporting and documents private response and coordinated disclosure.
-- GitHub private vulnerability reporting, secret scanning, push protection, and Dependabot alerts are enabled for this repository. Use private security advisories for confirmed vulnerabilities and coordinate fixes and disclosure with reporters.
-
-### P1: Make development collaborative
-
-- `CLAUDE.md` contains project-specific technical requirements mixed with developer-specific workflow and push authorization. Separate reusable contribution guidance from personal operational instructions.
-- Create a contributor guide that identifies subsystem ownership/reviewers, required tests by subsystem, and review expectations for security-sensitive changes.
-
-### P1: Create trustworthy releases
-
-- Establish versioned downloadable releases with validated checksums and build provenance.
-- Document compatibility, release notes, and a support policy so users can assess whether a build is suitable for production.
+- `straight()` tracks operand registers across calls; `xdh` starts the ladder at bit 254.
+- `dec ecx; jnz` in place of `loop` in `cswap`, `hmac` and `shaout` (microcoded on Skylake).
+- Bulk TSO records: `seal_prime` builds all eight GHASH powers once, `seal_cached` reuses them.
+- Short one-off records build four GHASH powers (fresh 64-byte records 17% faster).
+- P-256 table scan unrolled four entries per iteration (PR #52); X25519 multiply-add
+  fusion measured and dropped.
+- Non-HOT routines placed around HOT ones to cut padding; `vm` stays first.
+- Pacing (burst cap, one- and five-tick) tried under QEMU: no gain, not kept.
+- Post-loss flight cap 128 KiB (PR #39); 256 KiB was slower on lossy and reordered paths.
+- Initial window stays at 10 segments: 14 showed no repeatable gain.
+- Port 80 releases a parked pipelined request on a pure ACK (`ooent`).
+- IPv6 SYN-ACKs advertise MSS 1,220.
+- Key requests put IP addresses in the SAN, not the CN; a failed first forced renewal
+  with no old key to restore cleans up.
+- `tools/pack.py` judges brotli apart from gzip, kept only when it saves a wire record.
