@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # A bottleneck between the guest and the client, for looking at what a response on its
-# way does when the path is narrower than the window: so many Mbit/s with a queue of so
-# many packets towards the client, and a delay each way. Run inside tap.sh's namespace:
+# way does when the path is narrower than the window: a delay each way, and at its end so
+# many Mbit/s with a queue of so many packets towards the client. Run inside tap.sh's
+# namespace:
 #
 #   B=build-bn unshare -Urn ./tap.sh tools/bneck.sh [PATH] [N]
 #       (an image with a large file first: python3 tools/mksite.py build-bn/www 6 &&
@@ -11,13 +12,16 @@
 #   CAP=file: capture at the client (tools/tl.py FILE then prints the download's timeline)
 #
 # It fetches PATH (default /big.bin) N times (3) and says how long each took, client-side
-# out-of-order and DSACK counters, and how many packets the bottleneck dropped so far.
+# out-of-order and DSACK counters, and how many packets the path dropped so far (of them
+# so many at the narrow place).
 # These Linux counters describe the client; k18's TCP sender is its own stack. Use CAP to
-# inspect k18 retransmissions with tools/tl.py. (tap - bridge - a veth pair, the bottleneck
-# on its near end;
-# the client's addresses move to the far end. Use an image built with NOTSO=1: a frame is
-# then a segment, and the queue counts what a real one would. Not with tap.sh's own
-# DELAY, LOSS or REORDER.)
+# inspect k18 retransmissions with tools/tl.py. (tap - bridge - a veth pair, the way and
+# the narrow place on its near end; the client's addresses move to the far end.
+# An image built with NOTSO=1 sends a segment a frame. One with TSO sends frames of many
+# segments, which the narrow place takes apart and queues one by one, as the path behind
+# a card would: but what is lost or overtakes on the way is then a whole frame, and of
+# the drops only those at the narrow place are segments. Not with tap.sh's own DELAY,
+# LOSS or REORDER. tools/bnecklin.sh: a Linux sender over the same path.)
 set -euo pipefail
 B=${B:-build-site}
 RATE=${BRATE:-20} QUEUE=${BQUEUE:-60} DELAY=${BDELAY:-25} LOSSP=${BLOSS:-0} SEED=${BSEED:-} REORDER=${BREORDER:-}
@@ -36,8 +40,13 @@ L=
 [[ $LOSSP != 0 ]] && L="loss $LOSSP%"
 S=(); [[ -n $SEED ]] && S=(seed "$SEED")
 R=(); [[ -n $REORDER && $REORDER != 0% ]] && R=(reorder "$REORDER" gap "${BGAP:-5}")
-tc qdisc add dev vA root netem rate "${RATE}mbit" delay "${DELAY}ms" limit "$QUEUE" $L "${R[@]}" "${S[@]}"   # towards the client
-tc qdisc add dev vB root netem delay "${DELAY}ms" limit 10000                         # and back
+# Towards the client: the way there (its delay, and what is lost or overtakes on it), and
+# at its end the narrow place, in a qdisc of its own: netem's limit counts the packets it
+# is only delaying too, so "rate 20mbit delay 25ms limit 10" lets 10 packets pass in 25 ms
+# and drops the rest, whatever the rate.
+tc qdisc add dev vA root handle 1: netem delay "${DELAY}ms" limit 100000 $L "${R[@]}" "${S[@]}"
+tc qdisc add dev vA parent 1:1 handle 2: tbf rate "${RATE}mbit" burst 1600 limit $((QUEUE * 1514))
+tc qdisc add dev vB root netem delay "${DELAY}ms" limit 100000                        # and back
 sleep 1
 # (tcpdump is ended by taking its interface away: under its AppArmor profile a signal may not reach it)
 if [[ -n ${CAP:-} ]]; then tcpdump -Z root -U -n -i vB -s 80 -w "$CAP" 'tcp port 443' >/dev/null 2>&1 & sleep 1; fi
@@ -61,7 +70,7 @@ for _ in $(seq 1 "$N"); do
   fi
   TCP=()
   while read -r k v; do TCP+=("$k=$((v-${BEFORE[$k]:-0}))"); done < <(tcpstats)
-  echo "$P: $T; client TCP ${TCP[*]}; bottleneck qdisc drops=$(tc -s qdisc show dev vA | sed -n 's/.*dropped \([0-9]*\).*/\1/p')"
+  echo "$P: $T; client TCP ${TCP[*]}; bottleneck qdisc drops=$(tc -s qdisc show dev vA | sed -n 's/.*dropped \([0-9]*\).*/\1/p' | paste -sd' ' | sed 's/ \(.*\)/ (queue \1)/')"
 done
 rm -f "$TMP"
 if [[ -n ${CAP:-} ]]; then sleep 0.5; ip link del vA 2>/dev/null; sleep 0.5; fi

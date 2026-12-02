@@ -147,7 +147,7 @@ T[site_reorder]="REORDER=25 $SITE"
 # the same where the card does not cut frames into segments for us (as through QEMU's own
 # network, but over tap, with loss): a segment a frame
 T[site_notso_loss3]="B=build-site-notso LOSS=3 $SITE quick"
-# a large file through a path narrower than the window: no slower than a window of 64 KB was
+# a large file through a path narrower than the window: in little more than a Linux sender's time
 T[bneck]='tools/bnecktest.sh'
 # what a client's reports of what it has (SACK) make us send again, frame by frame
 T[sack]='B=build-site-notso unshare -Urn ./tap.sh python3 tools/sacktest.py'
