@@ -247,29 +247,46 @@ client's segments (`geom`: 216, 536, 1220 or 1440 bytes, minus 22 for the record
 segment i can be built at any time from those three values and i.
 - **Window.** In flight may be what the client's window allows (scaled by its SYN's shift,
   kept in the top four bits of `C_FL2`) and `C_CW` segments: 10 at first; one more per
-  segment acknowledged while nothing has been lost and under 64 KB is in flight (doubling
-  every round trip); halved after a loss (2 at least); then one more per 16 KiB
-  acknowledged. An unlost connection may exceed 64 KB, adding a segment per 64 KiB
-  acknowledged, up to 255 segments. After its first loss, in-flight data is capped at
-  128 KB. A new response starts at 64 KB at most (44 segments). Why: `bench/README.md`,
-  "Over a distance". A record goes whole or not at all, and none that would end past the
-  edge of the client's window: a client need not take such a segment (Linux since 6.17
-  drops it whole while it has data unread), and then something is lost where nothing was.
-  So a window is used up to a segment short, and one smaller than a segment not at all
-  (below, the timer).
-- **Loss** is signalled by duplicate acks (once if at most two segments are in flight,
-  else three times), by SACK reports, by the client retransmitting old data, and by the
-  timer. The bounded SACK scoreboard (`.sackrtx`) retransmits a hole once at least three
-  later segments are reported received; cumulative-ack fast retransmit and the timer
-  remain fallbacks. Until the client's cumulative ack reaches `C_SND` nothing new is sent,
-  so an ack that advances but not that far can still retransmit the next missing segment.
+  segment acknowledged until something is lost (doubling every round trip, up to 255
+  segments: until the path says what it carries); halved after a loss (2 at least); then
+  one more per 16 KiB acknowledged, or per 64 KiB once 64 KB may be in flight, and 128 KiB
+  at most. A new response starts at 64 KB at most (44 segments). Why:
+  `bench/README.md`, "Over a distance". A record goes whole or not at all, and none that
+  would end past the edge of the client's window: a client need not take such a segment
+  (Linux since 6.17 drops it whole while it has data unread), and then something is lost
+  where nothing was. So a window is used up to a segment short, and one smaller than a
+  segment not at all (below, the timer).
+- **Loss** is signalled by SACK reports, by duplicate acks, by the client retransmitting
+  old data, and by the timer.
+  - The report of every duplicate ack is read, and of every ack that advances while a
+    loss is mended (`.sackrtx`; none is kept): a segment that is not reported while
+    three segments' worth beyond it are goes again, once. `C_SACK` is a
+    cursor in the flight: up to it everything has gone again since the loss was seen, or
+    is reported. So what is lost in many places (a window that doubled once too often
+    loses every other segment) goes again as the acks come in, not a place a round trip.
+  - Three duplicate acks, whatever they report (or one, if at most two segments are in
+    flight: no more can come), retransmit the segment at the ack.
+  - A loss is mended when the client has all that was in flight when it was seen
+    (`C_REC`). Until then, an ack that advances but not that far retransmits the segment
+    it asks for, which was lost as well (it was sent before what filled the hole before
+    it), unless the cursor has passed it.
+  - Meanwhile new segments go as the reports say that others have arrived: what the last
+    ack reported beyond it (`C_D`) is not in flight, though the ack does not say so. So
+    the flight is full when the loss is mended, not empty and then sent at once. (Not
+    duplicate acks counted: Linux sends one for all that arrives in a millisecond.)
+  - A report that begins before its ack is a segment the client got twice (D-SACK):
+    something went again that was only late. It is no sign of a loss, and it sets `F_RO`
+    for the connection: from then on duplicate acks are not counted, and the first sign
+    of a loss is six segments' worth reported beyond a hole, or the timer. (Counted, three
+    such reports retransmitted the next segment and halved the window, which brought
+    three more: `tools/sacktest.py`.)
 - **Many records per frame** (`sendrun`). With `TSO`, all records that end inside what may
   go now, up to 45 (64 KiB), are sealed into one frame in a per-processor buffer (`txbig`);
   the card gets the headers once, the segment size, and the pseudo-header sum in the
   checksum field (`tcp_big`), and cuts where we would have. If what may go is under a
   third of the window and not the end of the response, it waits for the acks still to
   come (else small frames bring small acks, which release small frames). Retransmission is
-  one record (`sendseg`); SACK can repair several holes from one flight.
+  one record (`sendseg`).
 - **Retransmission timer** (`tarm`, `tqrun`). A connection owed something (an ack
   outstanding, or the client's window closed) is in its processor's queue once: the first
   64 bytes of one of its client's frames, the time, the ack. A polling loop with nothing
@@ -408,8 +425,8 @@ The old way, and what both ways share:
   (`C_ST`); the current response (`C_SR`, `C_RS`, `C_AS`: ten bytes); its handshake buffer
   and how much of a record is in it; a byte of flags and the window shift (`C_FL2`); a
   byte of window (`C_CW`); 88 bytes of keys: two of 32 (AES-128 uses 16 of each) with
-  their 12-byte IVs, unused key bytes holding `C_T0`, `C_RTO` and the SACK cursor
-  `C_SACK` (ready when `F_SACK`, `C_FL2` bit 0, is set).
+  their 12-byte IVs, unused key bytes holding `C_T0`, `C_RTO`, and what a loss notes
+  while it is mended: `C_SACK`, `C_REC`, `C_D` (`test/test_tcp_state.py`).
 - A connection is in one of two buckets of 16 slots, picked by two words of
   `prf(addresses, ports)`. A new one goes into the bucket with more free slots (`find`),
   into its first free slot (address 0). Free slots are counted first; if another processor
@@ -572,13 +589,17 @@ Simplifications kept to save bytes. Ask before removing the ones about TLS.
   all of the current response; the second is dropped with the rest of its segment and
   waits for the client's retransmission timer (0.2 s; `.busy`).
 - **TCP** ("How TCP works here" for the rest):
-  - No TCP timestamps. Past 64 KB the window grows slowly; after a loss the flight is
-    capped at 128 KiB.
-  - No pacing: what an ack releases goes at once, so a path whose queue is shorter than
-    that burst drops its tail. Pacing needs a per-connection timer (code, maybe some of
-    the 128 bytes) and repeated round-trip measurement, in code where a mistake shows once
-    in thousands: first see with `tools/bneck.sh` and a short `BQUEUE` over
-    `bench/README.md`'s paths whether bursts are the cost.
+  - No TCP timestamps (a Linux client whose SYN was lost then has no round trip until an
+    exchange goes through at the first try, and asks again after 3 s, 6 s and so on).
+    After a loss the flight is capped at 128 KiB and grows slowly.
+  - No pacing: what an ack releases goes at once, and with TSO that is a frame of a third
+    of the window. A path whose queue is shorter than that burst drops its tail:
+    `bench/README.md`, "Over a distance", has what a queue of 10 packets costs. Pacing
+    needs a per-connection timer (code, maybe some of the 128 bytes) and repeated
+    round-trip measurement, in code where a mistake shows once in thousands.
+  - The SACK reports of one ack are all that is known of what the client has: a client
+    with more than four runs of segments beyond a hole reports the latest four, and if
+    acks are lost meanwhile, segments it has go again.
   - The round trip is measured once: a path that slows down later, or one of over a
     second, gets segments twice. A SYN-ACK is resent after 0.25 s whatever the round trip
     (a client farther away gets it twice, acknowledges twice, which looks like a loss to

@@ -722,14 +722,30 @@ tcp:
         ; and grows with what is acknowledged until something is lost, is halved then, and
         ; grows slowly after that (TCP's congestion control, in a byte). What tells us
         ; that a segment was lost:
-        ;   - an ack that repeats: once, if two segments or less are on their way (no more
-        ;     such acks can come), else three times (neighbours get swapped on the way,
-        ;     and that looks the same). The segment it asks for goes again, once;
-        ;   - SACK reports that show a hole after at least three later segments arrived;
-        ;     otherwise, an ack that moves on by no more than the missing segment means
-        ;     the one after it was lost too (had it arrived, the ack would have gone past it);
+        ;   - an ack that repeats and reports what the client has beyond it (SACK): a
+        ;     segment that is not reported while three segments' worth beyond it are.
+        ;     Every such ack is looked at, so what is lost in many places goes again as
+        ;     the acks come in, each segment once (`.sackrtx`);
+        ;   - an ack that repeats three times, whatever it reports (neighbours get
+        ;     swapped on the way, and that looks the same twice), or once, if two
+        ;     segments or less are on their way (no more such acks can come). The
+        ;     segment it asks for goes again;
+        ;   - after that, an ack that moves on, but not to the end of what was on its
+        ;     way when the loss was seen (C_REC): what it asks for now was lost as well
+        ;     (it was sent before what filled the hole before it), unless that has gone
+        ;     again already (C_SACK);
         ;   - the client sending old data again (it waits for our ack: `tcp_send`), and
         ;     time passing without an ack (`tqrun`).
+        ; A report that begins before its ack says that the client got a segment twice
+        ; (D-SACK): something went again that was only late. That is no sign of a
+        ; loss (taken for one, a segment sent again in vain brought three such
+        ; reports, which sent the next one again and halved what may be on its way,
+        ; and so on). And from then on (F_RO) late is taken for lost less readily:
+        ; acks that repeat are not counted, and the first sign of a loss is a hole
+        ; with six segments' worth reported beyond it, or the timer. Once a loss is
+        ; seen, it is mended as on any connection.
+        ; While a loss is mended, new segments go as the acks say that others have
+        ; arrived (C_D), so that as many are on their way at the end as may be.
         ; A client's request for the next response waits until it has acknowledged all of
         ; this one (`record`), so one response is all a connection has to know of.
 .txo:   test byte [rbx+P_FL], 1
@@ -748,16 +764,23 @@ tcp:
         jz .adv
         test eax, eax
         jz .pump
+        push rax
+        call .sackrtx           ; (what its report shows to be lost goes again)
+        pop rax
         mov ecx, [TXM]
         cmp byte [rbp+C_FLG], F_DUP3
         jae .took               ; (what it asks for has gone again already)
-        add byte [rbp+C_FLG], F_DUP
+        test r10d, r10d
+        jnz .loss               ; (that was a loss, and the first sign of it)
+        test byte [rbp+C_FL2], F_RO
+        jnz .pump
         add ecx, ecx
         cmp eax, ecx
-        jbe .loss
-        cmp byte [rbp+C_FLG], F_DUP3
-        jb .pump
-        jmp .loss
+        jbe .loss               ; (two segments or less on their way: once is enough)
+        cmp byte [rbp+C_FLG], 2 * F_DUP
+        jae .loss               ; (the third time)
+        add byte [rbp+C_FLG], F_DUP
+        jmp .pump
         ; What it asks for has gone again already. But a segment that went to a client
         ; who takes nothing (`tqrun` sends one, to hear what it takes by now) was not
         ; lost, it was not taken: and when the client reads again, it says so with the
@@ -774,31 +797,33 @@ tcp:
         shr cl, 4
         shl eax, cl
         cmp eax, edx
-        jae .rtx
+        jae .anew
         jmp .pump
 .adv:   mov ecx, [rbx+P_ADV]
         test ecx, ecx
         jz .pump
         cmp byte [rbp+C_FLG], F_DUP3
         jb .clr
-        test eax, eax           ; (After a loss: its ack has moved on, but not to the end of
-        jnz .rtx                ; what was on its way then, and nothing has been sent
-                                ; since: what it asks for now was lost as well)
+        mov edx, [rbp+C_ACK]
+        sub edx, [rbp+C_REC]
+        jns .clr                ; (it has all that was on its way when the loss was seen)
+        call .sackrtx           ; After a loss: its ack has moved on, but not that far. What
+        jmp .rtx                ; its report shows to be lost goes again; and so does what
+                                ; it asks for now, unless that has gone again already
 .clr:   and byte [rbp+C_FLG], ~F_DUP3
-        movzx edi, byte [rbp+C_CW] ; The ack moved on, and nothing seems lost: more may
-        imul edi, [TXM]         ; be on its way. As long as nothing ever was lost, and less
-        shr edi, 16             ; than 64 KB may be: as many segments more as were
-        jnz .ai                 ; acknowledged (twice as many each round trip);
-        test byte [rbp+C_FL2], F_CA
-        jnz .ai
-        xchg eax, ecx
-        xor edx, edx
-        div dword [TXM]
-        jmp .grow
-.ai:    mov eax, [rbp+C_ACK]    ; after that, one more for every 16 KiB acknowledged; and
+        test byte [rbp+C_FL2], F_CA ; The ack moved on, and nothing seems lost: more may
+        jnz .ai                 ; be on its way. As long as nothing ever was lost: as many
+        xchg eax, ecx           ; segments more as were acknowledged (twice as many each
+        xor edx, edx            ; round trip, until the path says how much it carries:
+        div dword [TXM]         ; what is lost in heaps then goes again as the reports
+        jmp .grow               ; come, `.sackrtx`);
+.ai:    movzx edi, byte [rbp+C_CW]
+        imul edi, [TXM]
+        shr edi, 16
+        mov eax, [rbp+C_ACK]    ; after that, one more for every 16 KiB acknowledged; and
         mov edx, eax            ; above 64 KB, for every 64 KiB (a segment or a few more
         sub edx, ecx            ; each round trip: where that is one too many, few are
-        xor eax, edx            ; lost, and each of those takes a round trip to make good)
+        xor eax, edx            ; lost)
         shr eax, 14
         test edi, edi
         jz .a16
@@ -818,56 +843,44 @@ tcp:
         cmp byte [rbp+C_CW], 2  ; from now on (two at least)
         jae .ca
         mov byte [rbp+C_CW], 2
-.ca:    test byte [rbp+C_FL2], F_CA
-        jnz .cas
-        test byte [rbp+C_FL2], F_SACK
-        jz .cas
-        mov eax, [rbp+C_ACK]
-        mov [rbp+C_SACK], eax
-        or byte [rbx+P_EV], E_SACK
-.cas:   or byte [rbp+C_FL2], F_CA
+.ca:    or byte [rbp+C_FL2], F_CA
+        and dword [rbp+C_D], 0  ; (what its acks report beyond them counts while this is
+        cmp byte [rbp+C_FLG], F_DUP3 ; mended: C_D, from the next report on)
+        jae .rtx
+        mov eax, [rbp+C_SND]    ; When the client has all that is on its way now, the loss
+        mov [rbp+C_REC], eax    ; is mended. (Not what goes later: of that, an ack that
+                                ; stops short says nothing, and what a report shows
+                                ; missing is a loss of its own. So a timer that runs
+                                ; out meanwhile leaves this where it is.)
 .rtx:   or byte [rbp+C_FLG], F_DUP3
         count 4
         test byte [rbx+P_EV], E_RTO
-        jz .sacktry
-        test byte [rbp+C_FL2], F_SACK
-        jz .resendack
-        mov eax, [rbp+C_ACK]
-        mov [rbp+C_SACK], eax
-        jmp .resendack
-.sacktry:
-        test byte [rbp+C_FL2], F_SACK
-        jz .resendack
-        cmp byte [rbx+46], 0x60 ; (a header of 20 bytes: no options, so no report)
-        jb .sacknoopt
-        test byte [rbx+P_EV], E_SACK | E_DUP ; the first signs of a loss, or an ack that
-        jz .resendack           ; repeats: the holes its report shows go again
-        call .sackrtx
-        test r10d, r10d        ; only suppress Reno's retransmit if SACK sent a hole
-        jnz .pump
-.sacknoopt:
-        test byte [rbx+P_EV], E_SACK
-        jz .resendack
-        mov eax, [rbp+C_ACK]    ; (at the first signs, with no hole sent or no report:
-        add eax, [TXM]          ; the normal fast retransmit below sends this segment)
-        mov [rbp+C_SACK], eax
-.resendack:
-        mov eax, [rbp+C_ACK]
+        jz .next
+.anew:  mov eax, [rbp+C_ACK]    ; (On the timer's word, or the word of a client that asks
+        mov [rbp+C_SACK], eax   ; again: whatever has gone again, from its ack on once more.)
+.next:  mov eax, [rbp+C_ACK]    ; The segment at the client's ack goes again, unless it has
+        cmp eax, [rbp+C_SACK]   ; since this loss was seen: then it is on its way, and
+        jne .pump               ; its ack will say so (or the timer)
         call sendseg
+        add eax, [TXM]
+        mov [rbp+C_SACK], eax
 .pump:  movzx eax, word [rbx+P_WIN]
-        xchg al, ah             ; what the client takes beyond its ack, scaled as its SYN
-        mov cl, [rbp+C_FL2]     ; said. After a loss, the advertised window is capped at
-        shr cl, 4               ; 128 KiB below; congestion control may allow less.
+        xchg al, ah             ; What the client takes beyond its ack, scaled as its SYN
+        mov cl, [rbp+C_FL2]     ; said;
+        shr cl, 4
         shl eax, cl
-        test byte [rbp+C_FL2], F_CA ; while nothing is lost,
-        jz .wf
-        mov edx, 0x1FFFF
-        cmp eax, edx
-        cmova eax, edx
-.wf:    mov ecx, [TXM]
+        mov ecx, [TXM]
         movzx edx, byte [rbp+C_CW]
-        imul edx, ecx           ; and what we let be on its way
-        cmp eax, edx
+        imul edx, ecx           ; and what we let be on its way: after a loss, 128 KiB at
+        test byte [rbp+C_FL2], F_CA ; most. While a loss is mended, what the client
+        jz .wf                  ; reports beyond its ack is not on its way, though the ack
+        mov edi, 0x1FFFF        ; does not say so: as much more may go. (So new segments
+        cmp edx, edi            ; go as the reports say that others have arrived, and
+        cmova edx, edi          ; when the loss is mended, as many are on their way as
+        cmp byte [rbp+C_FLG], F_DUP3 ; may be: not none, and then all of them at once
+        jb .wf                  ; into a queue that holds a few.)
+        add edx, [rbp+C_D]
+.wf:    cmp eax, edx
         cmova eax, edx
         add eax, [rbp+C_ACK]
         mov [TXLIM], eax
@@ -885,9 +898,7 @@ tcp:
         shr edx, 16             ; (and no more than 64 KB: a longer one is on its way for
         jnz .pl                 ; longer than a client waits for an ack before it asks again)
         or byte [rbp+C_FLG], F_DEFER
-.pl:    cmp byte [rbp+C_FLG], F_DUP3 ; (While the client lacks something that was on its
-        jae .pa                 ; way, nothing new goes: so its ack says when it has it all)
-        mov eax, [rbp+C_SND]
+.pl:    mov eax, [rbp+C_SND]
         mov edx, eax
         sub edx, [TXEND]
         jns .pd                 ; (all of it has gone)
@@ -910,8 +921,11 @@ tcp:
         lea ecx, [rdx+rdx*2]    ; be on its way at all, and not the response's end, it
         mov edi, [TXLIM]        ; waits for the acks that are to come. (A small frame
         sub edi, [rbp+C_ACK]    ; brings a small ack, which lets a small frame go: with
-        cmp ecx, edi            ; that, a full window sends three segments at a time, and
-        jb .pa                  ; as many frames a second as without any of this.)
+        cmp byte [rbp+C_FLG], F_DUP3 ; that, a full window sends three segments at a
+        jb .third               ; time, and as many frames a second as without any of
+        sub edi, [rbp+C_D]      ; this. What the client has is not on its way: `.pump`.)
+.third: cmp ecx, edi
+        jb .pa
 .go:    call sendrun
         jmp .pl
 .pd:    jnz .pa
@@ -999,49 +1013,68 @@ tcp:
         call tcp_seg
         jmp .free
 
-; .sackrtx: use this ACK's SACK blocks as a bounded scoreboard. C_SACK is a cursor in the
-; current flight, stored in the completed handshake's no-longer-needed RTT slot. Only
-; retransmit a hole only after three segments beyond it have been reported received.
+; .sackrtx: what this ack's report (its SACK blocks) shows to be lost goes again: a segment
+; that is not reported, while three segments' worth beyond it are (six, for the first sign
+; of a loss where late has looked like lost: F_RO). C_SACK is a cursor in what is on its
+; way: from the client's ack to there, everything has gone again since this loss was
+; seen, or is reported. Only this ack's report is looked at, none is kept: a client with
+; more than four runs of segments beyond a hole reports the latest four, and the cursor
+; keeps up with them as long as its acks arrive. r10d = 0 if nothing went; C_D = how
+; much the report holds in all (not acks counted: Linux sends one for all that came in a
+; millisecond). (Clobbers eax, ecx, edx, esi, edi and r8 to r15.)
 .sackrtx:
-        push 0                  ; whether this call selectively retransmitted anything
-        movzx ecx, byte [rbx+46]
-        shr ecx, 2
-        and ecx, 0x3C
-        sub ecx, 20
-        jbe .sackdone
-        lea r14, [rbx+54]
-        lea r15, [r14+rcx]
+        push 0                  ; whether this call sent anything
+        xor r9d, r9d
         mov r12d, [rbp+C_SACK]
         mov eax, r12d
         sub eax, [rbp+C_ACK]
         mov edx, [rbp+C_SND]
         sub edx, [rbp+C_ACK]
         cmp eax, edx
-        jb .sackcursor
-        mov r12d, [rbp+C_ACK]
+        jbe .sackcursor
+        mov r12d, [rbp+C_ACK]   ; (a cursor from before this loss: it begins at the ack)
         mov [rbp+C_SACK], r12d
 .sackcursor:
+        movzx ecx, byte [rbx+46]
+        shr ecx, 2
+        and ecx, 0x3C
+        sub ecx, 20
+        jbe .sackdone           ; (a header of 20 bytes: no options, so no report)
+        lea r14, [rbx+54]
+        lea r15, [r14+rcx]
         movzx r13d, byte [rbp+C_CW]
 .sackloop:
-        mov eax, r12d
-        sub eax, [rbp+C_ACK]
-        mov edx, [rbp+C_SND]
-        sub edx, [rbp+C_ACK]
-        cmp eax, edx
-        jae .sackdone
         call .sackcovered
         test r9d, r9d
         jz .sackdone
+        mov eax, r12d
+        sub eax, [rbp+C_ACK]
+        mov edx, [rbp+C_SND]    ; (up to the end of what is on its way; while a loss is
+        cmp byte [rbp+C_FLG], F_DUP3 ; mended, of what was when it was seen: so the
+        jb .sackend             ; cursor is never beyond the ack that ends it)
+        mov edx, [rbp+C_REC]
+.sackend:
+        sub edx, [rbp+C_ACK]
+        cmp eax, edx
+        jae .sackdone
         test r11d, r11d
         jz .sackhole
-        mov r12d, eax
+        mov r12d, [rbp+C_ACK]   ; (reported: on to where that run ends)
+        add r12d, r11d
         mov [rbp+C_SACK], r12d
         jmp .sackloop
 .sackhole:
         mov edx, [TXM]
         lea edx, [rdx+rdx*2]
-        cmp eax, edx
-        jb .sackdone           ; fewer than three segments beyond this point are SACKed
+        test byte [rbp+C_FL2], F_RO
+        jz .sackthree
+        cmp byte [rbp+C_FLG], F_DUP3
+        jae .sackthree
+        add edx, edx
+.sackthree:
+        cmp edi, edx
+        jb .sackdone            ; (less than that is reported beyond this point)
+        push r9
         push r12
         push r13
         push r14
@@ -1052,6 +1085,7 @@ tcp:
         pop r14
         pop r13
         pop r12
+        pop r9
         mov byte [rsp], 1
         mov eax, [TXM]
         add r12d, eax
@@ -1059,12 +1093,15 @@ tcp:
         dec r13d
         jnz .sackloop
 .sackdone:
+        mov [rbp+C_D], r9d
         pop r10
         ret
 
 ; .sackcovered: r12d is the candidate sequence; r14:r15 bound this packet's options.
-; Return eax = covering block's right edge, or the largest block above the candidate;
-; r9d = a valid block exists, r11d = this candidate is covered.
+; Returns r9d = how much the report holds beyond the ack in all (0: nothing that can be
+; so), edi = how much of that lies beyond the candidate, r11d = 0, or if the candidate is
+; reported, how far behind the ack that run ends. A block that begins before the ack is
+; a segment the client got twice: F_RO.
 .sackcovered:
         push r13
         xor r9d, r9d
@@ -1073,22 +1110,22 @@ tcp:
         mov rsi, r14
 .sackopt:
         cmp rsi, r15
-        jae .sackevidence
+        jae .sackret
         movzx eax, byte [rsi]
         test al, al
-        jz .sackevidence
+        jz .sackret
         inc rsi
         cmp al, 1
         je .sackopt
         lea rdx, [rsi+1]
         cmp rdx, r15
-        ja .sackevidence
+        ja .sackret
         movzx edx, byte [rsi]
         cmp edx, 2
-        jb .sackevidence
+        jb .sackret
         lea r10, [rsi+rdx-1]
         cmp r10, r15
-        ja .sackevidence
+        ja .sackret
         cmp al, 5
         jne .sackother
         cmp edx, 10
@@ -1101,13 +1138,16 @@ tcp:
         sub edx, 2
 .sackblock:
         cmp edx, 8
-        jb .sacknextopt
+        jb .sackother
         mov eax, [rsi]
         bswap eax
         mov ecx, [rsi+4]
         bswap ecx
         mov r13d, eax
         sub r13d, [rbp+C_ACK]
+        jns .sackbeyond
+        or byte [rbp+C_FL2], F_RO
+.sackbeyond:
         mov r8d, ecx
         sub r8d, [rbp+C_ACK]
         cmp r13d, r8d
@@ -1116,31 +1156,26 @@ tcp:
         sub eax, [rbp+C_ACK]
         cmp r8d, eax
         ja .sacknextblock
-        mov r9b, 1
+        mov ecx, r8d
+        sub ecx, r13d           ; (what a report says twice counts twice: only the client's
+        add r9d, ecx            ; own segments go the sooner for it)
         mov eax, r12d
         sub eax, [rbp+C_ACK]
         cmp eax, r13d
         jb .sackafter
         cmp eax, r8d
         jae .sacknextblock
-        mov eax, ecx
-        mov r11b, 1
-        pop r13
-        ret
+        mov r11d, r8d
+        jmp .sacknextblock
 .sackafter:
-        mov eax, r8d
-        sub eax, r13d
-        cmp eax, edi
-        cmova edi, eax        ; overlapping or repeated blocks cannot inflate the evidence
+        add edi, ecx
 .sacknextblock:
         add rsi, 8
         sub edx, 8
         jmp .sackblock
-.sacknextopt:
 .sackother:
         mov rsi, r10
         jmp .sackopt
-.sackevidence:
-        mov eax, edi
+.sackret:
         pop r13
         ret

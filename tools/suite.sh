@@ -149,6 +149,8 @@ T[site_reorder]="REORDER=25 $SITE"
 T[site_notso_loss3]="B=build-site-notso LOSS=3 $SITE quick"
 # a large file through a path narrower than the window: no slower than a window of 64 KB was
 T[bneck]='tools/bnecktest.sh'
+# what a client's reports of what it has (SACK) make us send again, frame by frame
+T[sack]='B=build-site-notso unshare -Urn ./tap.sh python3 tools/sacktest.py'
 # the image is the same bytes whoever makes it, and without its key what anybody can make (tools/repro.sh)
 T[repro]='tools/repro.sh'
 # a round trip of 300 ms and nothing lost: nothing is sent twice (the timer goes by the round trip)
@@ -162,7 +164,7 @@ ORDER="measure measure_tcg measure_efi browsers tls tls_loss3 tls_mtu300_loss3 t
   static_measure static_tls_loss3 static_plain v6 tls6 tls6_loss3 tls6_mtu1280_loss3 tls6_reorder plain6 plain6_loss3
   hrr6_loss3 small6 site6 site6_reorder v6_tls4_loss3 k18 host wx site site_efi site_tap site_loss3 site_mtu600_loss3
   site_reorder
-  site_notso_loss3 site6_loss3 site4_v6_loss3 bneck rtt repro"
+  site_notso_loss3 site6_loss3 site4_v6_loss3 bneck sack rtt repro"
 
 # the images and clients first (not in parallel)
 CERT_SUITE=build-cert-suite
@@ -201,7 +203,7 @@ verdict() {  # name, exit code -> one line
     raw*|twice*) [[ $rc == 0 ]] && ! grep -q -E ' [1-9][0-9]* (reset|timed out)' "$f" && v=ok
        note=$(grep '^RAW total' "$f" | tail -1 | cut -c1-80)
        note="$note; $(grep -o '[0-9]* reset, [0-9]* timed out' "$f" | tr '\n' ';')";;
-    churn*|idle|race*|cpus3|tlsfuzz|hellofuzz|rawframes|ack|dhcp*|v6) [[ $rc == 0 ]] && v=ok; note=$(tail -1 "$f" | cut -c1-110);;
+    churn*|idle|race*|cpus3|tlsfuzz|hellofuzz|rawframes|ack|sack|dhcp*|v6) [[ $rc == 0 ]] && v=ok; note=$(tail -1 "$f" | cut -c1-110);;
     wx) [[ $rc == 0 ]] && v=ok; note="$(grep -c '^ok' "$f") of 19 ok; $(grep -m1 '^FAIL' "$f")";;
     bneck) [[ $rc == 0 ]] && v=ok; note="$(grep -c '^ok' "$f") of 4 ok; $(grep -m1 '^FAIL' "$f" | cut -c1-80)";;
     rtt) [[ $rc == 0 ]] && v=ok; note=$(tr '\n' ';' <"$f" | cut -c1-150);;

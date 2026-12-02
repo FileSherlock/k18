@@ -71,6 +71,8 @@ jobs:
           sudo unshare -n -- env B=build-bneck BRATE=20 BQUEUE=2000 BDELAY=50 ./tap.sh tools/bneck.sh /big.bin 1
           sudo unshare -n -- env B=build-bneck BRATE=20 BQUEUE=2000 BDELAY=50 BLOSS=1 ./tap.sh tools/bneck.sh /big.bin 1
           sudo unshare -n -- env B=build-bneck BRATE=20 BQUEUE=60 BDELAY=25 BREORDER=25 ./tap.sh tools/bneck.sh /big.bin 1
+      - name: Check what a client's SACK reports make us send again
+        run: sudo unshare -n -- env B=build-bneck ./tap.sh python3 tools/sacktest.py
       - name: Build IPv6 protocol test image
         run: |
           python3 tools/mksite.py build-site6/www 1.5

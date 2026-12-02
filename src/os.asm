@@ -79,9 +79,7 @@ P_EV    equ FR + 53         ;   acknowledged now; and what it means for a respon
 E_ACK   equ 1               ;   way (`tcp.tx`): E_ACK: it wants an ack; E_RTO: something
 E_RTO   equ 2               ;   we sent seems lost, E_DUP: or perhaps is, says an ack that
 E_DUP   equ 4               ;   repeats; E_SENT: something has gone out that carries our
-E_SENT  equ 8               ;   ack; E_NEW: this packet's request has its response
-E_NEW   equ 16
-E_SACK  equ 32              ;   first retransmit after loss can recover all unsacked ranges
+E_SENT  equ 8               ;   ack
 %ifndef HOST
 VQ      equ 0x400000 + LOW  ; the two rings, 64 KiB apart (enough for queues of 1024)
 PML4    equ VQ + 0x20000    ; page tables (built at boot): the top one,
@@ -345,8 +343,14 @@ C_RTO   equ 104             ; how long this connection's timer waits: a quarter 
                             ;   second the first time, in units of 1/64 s (`tarm`)
 C_SACK  equ 108             ; cursor at byte 24 of the client's unused AES-128 key half
                             ; (`C_KIV+44+16..31`), away from `C_T0` and `C_RTO`
+C_REC   equ 112             ; behind it: while a loss is mended (F_DUP3), where what was on
+                            ; its way ended when the loss was seen;
+C_D     equ 56              ; and, in the half of our own key that is not used
+                            ; (`C_KIV+16..31`), how much the client's last ack reported
+                            ; beyond it (`tcp.sackrtx`)
 TSLOT   equ 128
-F_SACK  equ 1                ; C_FL2 bit 0: an application request arrived; the TLS SACK cursor is ready
+F_RO    equ 1               ; C_FL2 bit 0: the client has got a segment twice: on the way
+                            ; to it, what looks lost may be late (`tcp.tx`)
 
 ; What 32-bit code calls pushad and popad: the seven registers of old besides rsp (so the
 ; one a routine returns is at [rsp+48] for eax, [rsp+24] for ebx, [rsp+16] for ebp,

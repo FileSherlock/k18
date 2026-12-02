@@ -117,6 +117,7 @@ record: pushad
         mov [rbp+C_AS], ax
         mov ecx, [rbp+C_SND]
         mov [rbp+C_RS], ecx     ; and it begins where we are
+        mov [rbp+C_SACK], ecx   ; (and so does what is looked at when something is lost)
         and byte [rbp+C_FLG], ~F_DUP3
         cmp byte [rbp+C_CW], WIN ; (and it starts with no fewer segments on their way
         jae .win                ; than any connection may start with,
@@ -139,9 +140,6 @@ record: pushad
         jb .st
 .last:  or byte [rbp+C_FLG], F_CLOSED
 .st:    inc dword [rbp+C_ST]
-        mov eax, [rbp+C_ACK]
-        mov [rbp+C_SACK], eax
-        or byte [rbp+C_FL2], F_SACK
 .no:    clc
         popad
         ret
