@@ -285,8 +285,9 @@ segment i can be built at any time from those three values and i.
   the card gets the headers once, the segment size, and the pseudo-header sum in the
   checksum field (`tcp_big`), and cuts where we would have. If what may go is under a
   third of the window and not the end of the response, it waits for the acks still to
-  come (else small frames bring small acks, which release small frames). Retransmission is
-  one record (`sendseg`).
+  come (else small frames bring small acks, which release small frames). Once something
+  was lost on the connection it is a ninth: the path has a narrow place, and a frame goes
+  at once into the queue in front of it. Retransmission is one record (`sendseg`).
 - **Retransmission timer** (`tarm`, `tqrun`). A connection owed something (an ack
   outstanding, or the client's window closed) is in its processor's queue once: the first
   64 bytes of one of its client's frames, the time, the ack. A polling loop with nothing
@@ -593,8 +594,8 @@ Simplifications kept to save bytes. Ask before removing the ones about TLS.
     exchange goes through at the first try, and asks again after 3 s, 6 s and so on).
     After a loss the flight is capped at 128 KiB and grows slowly.
   - No pacing: what an ack releases goes at once, and with TSO that is a frame of a third
-    of the window. A path whose queue is shorter than that burst drops its tail:
-    `bench/README.md`, "Over a distance", has what a queue of 10 packets costs. Pacing
+    of the window, a ninth after a loss. A path whose queue is shorter than that burst
+    drops its tail: `bench/README.md`, "Over a distance", has what short queues cost. Pacing
     needs a per-connection timer (code, maybe some of the 128 bytes) and repeated
     round-trip measurement, in code where a mistake shows once in thousands.
   - The SACK reports of one ack are all that is known of what the client has: a client

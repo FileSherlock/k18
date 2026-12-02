@@ -150,7 +150,8 @@ then, and adds a segment per 16 KiB acknowledged, per 64 KiB once 64 KB may be i
 each response begins with at most 64 KB in flight, and after the first loss at most 128
 KB are. What is lost is found in the client's SACK reports, every ack's, and sent again
 as the acks come in, while new segments go as the reports say that others have arrived.
-A report of a segment the client got twice is no loss. (Before, a window that doubled to
+A report of a segment the client got twice is no loss. With TSO a frame is a third of the
+window, and a ninth once something was lost. (Before, a window that doubled to
 367 KB lost 91 segments at once on a narrow path and mended one a round trip; reports of
 segments got twice were taken for losses, three of them halved the window and sent
 another segment in vain; and after each repair all that may be in flight went at once.)
@@ -164,22 +165,23 @@ CUBIC and Reno, a segment a packet, plain HTTP):
 |---|---|---|---|---|
 | 20 Mbit/s, a queue of 2000 packets, 50 ms round trip | 3.0 s | 3.0 s | 3.3 s, 4.2 s | 2.9 s |
 | the same, 100 ms | 3.4 s | 3.4 s | 5.9 s, 8.0 s | 3.25 s |
-| 20 Mbit/s, a queue of 60, 50 ms | 3.0 s | 3.9 s | 3.3 s, 4.2 s | 2.9 s |
+| 20 Mbit/s, a queue of 60, 50 ms | 3.0 s | 3.1 s | 3.3 s, 4.2 s | 2.9 s |
 | 100 Mbit/s, a queue of 100, 20 ms | 0.68 s | 0.69 s | 1.2 s, 1.6 s | 0.65 s |
 | 50 Mbit/s, a queue of 50, 10 ms | 1.1 s | 1.1 s | 1.2 s, 1.2 s | 1.1 s |
-| 5 Mbit/s, a queue of 30, 100 ms | 11.3 s | 13 s | 19 to 20 s, 21 s | 11.0 s |
-| 20 Mbit/s, a queue of 10, 50 ms | 3.7 s | 15 s | 5.6 to 6.2 s, 30 s | 4.2 to 4.7 s |
+| 5 Mbit/s, a queue of 30, 100 ms | 11.3 s | 11.5 s | 19 to 20 s, 21 s | 11.0 s |
+| 20 Mbit/s, a queue of 10, 50 ms | 3.7 s | 4.9 s | 5.6 to 6.2 s, 30 s | 4.2 to 4.7 s |
 | 20 Mbit/s, a queue of 200, 50 ms, 0.25% lost | 4.9 to 7.1 s | | 5.2 to 8.3 s | 5.1 to 8.2 s |
 | the same, 1% lost | 16 to 17 s | | 17 to 20 s | 17 to 19 s |
 | 20 Mbit/s, 100 ms, 1% lost | 32 to 33 s | | 34 to 41 s | 29 to 36 s |
-| 20 Mbit/s, a queue of 60, 50 ms, a quarter of the packets overtaking | 3.5 s | 10 to 14 s | 10 to 14 s, 35 to 45 s | 2.6 to 3.5 s |
+| 20 Mbit/s, a queue of 60, 50 ms, a quarter of the packets overtaking | 3.5 s | 8 to 9 s | 10 to 14 s, 35 to 45 s | 2.6 to 3.5 s |
 
-What remains is the column with TSO where queues are short: a frame is a third of the
-window, and the card sends it at once. A queue of 10 packets loses the end of every such
-frame, and the emulation overtakes with whole frames, which is more than the sender takes
-for late. (With TSO the emulation also loses whole frames: those rows are left out. A
-Linux sender that paces, `QD=fq`, takes 3.2 s through the queue of 10.) Where 1% is lost
-on the way, no window stays open, Linux's neither.
+What remains is the column with TSO where queues are short: a frame goes at once, and
+until the first loss it is a third of a window that doubles. (With frames of a third
+after a loss as well, the queue of 10 took 15 s, the queue of 60 3.9 s and 5 Mbit/s
+13 s.) The emulation overtakes with whole frames, which is more than the sender takes
+for late, and loses whole frames: those rows are left out. A Linux sender that paces,
+`QD=fq`, takes 3.2 s through the queue of 10. Where 1% is lost on the way, no window
+stays open, Linux's neither.
 
 1.5 MiB on a new connection over 20 ms and 100 ms (`DELAY=n` before tap.sh): 0.24 s and
 1.2 s (0.37 s and 1.8 s while the window stopped doubling at 64 KB).

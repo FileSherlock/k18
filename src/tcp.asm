@@ -919,11 +919,14 @@ tcp:
 %endif
         je .go                  ; it. If what may go now is less than a third of what may
         lea ecx, [rdx+rdx*2]    ; be on its way at all, and not the response's end, it
-        mov edi, [TXLIM]        ; waits for the acks that are to come. (A small frame
-        sub edi, [rbp+C_ACK]    ; brings a small ack, which lets a small frame go: with
-        cmp byte [rbp+C_FLG], F_DUP3 ; that, a full window sends three segments at a
-        jb .third               ; time, and as many frames a second as without any of
-        sub edi, [rbp+C_D]      ; this. What the client has is not on its way: `.pump`.)
+        test byte [rbp+C_FL2], F_CA ; waits for the acks that are to come. (A small frame
+        jz .frame               ; brings a small ack, which lets a small frame go: with
+        lea ecx, [rcx+rcx*2]    ; that, a full window sends three segments at a time,
+.frame: mov edi, [TXLIM]        ; and as many frames a second as without any of this.)
+        sub edi, [rbp+C_ACK]    ; After a loss, a ninth: the path has a narrow place, and
+        cmp byte [rbp+C_FLG], F_DUP3 ; a frame goes at once into the queue in front of
+        jb .third               ; it. (And what the client has is not on its way:
+        sub edi, [rbp+C_D]      ; `.pump`.)
 .third: cmp ecx, edi
         jb .pa
 .go:    call sendrun

@@ -28,13 +28,16 @@ Open items first. The measurements behind the decided ones are in git history
   9% more through a queue of 10 or 60 packets at 20 Mbit/s.
   A software generator needs a reviewed reseed and failure model before it serves
   handshake secrets.
-- **Frames at once into short queues.** With TSO a frame is a third of the window, and
-  the card sends it as one burst. Through a queue of 10 packets (20 Mbit/s, 50 ms) 6 MiB
-  take 15 s, and 4 s from an image without TSO, where a Linux sender takes 4.2 to 4.7 s
-  and a paced one 3.2 s; through a queue of 60, 3.9 s against 3.0 s (`tools/bneck.sh`
-  takes either image now). Smaller frames while the window is small, or pacing: keep it
-  only if it costs nothing at 1.2 GB/s on the cx23. The same burst is what netem moves
-  as one packet: its reordered path takes 10 to 14 s with TSO, 3.5 s without.
+- **Frames at once into short queues.** With TSO a frame is a third of the window, a
+  ninth once something was lost, and the card sends it as one burst. Through a queue of
+  10 packets (20 Mbit/s, 50 ms) 6 MiB take 4.9 s, and 3.7 s from an image without TSO,
+  where a Linux sender takes 4.2 to 4.7 s and a paced one 3.2 s (`tools/bneck.sh` takes
+  either image now). What is left is the window's doubling in frames of a third, before
+  the first loss, and what netem moves as one packet: its reordered path takes 8 to 9 s
+  with TSO, 3.5 s without. Pacing, or frames by the window's size: only if it costs
+  nothing at 1.2 GB/s on the cx23. And the ninth is not measured there: if a connection
+  that lost something is slower for it at that rate, it goes back to a third (three lines
+  in `tcp.pump`), and the queue of 10 to 15 s.
 
 ## Decided
 
