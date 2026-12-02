@@ -20,18 +20,21 @@ Open items first. The measurements behind the decided ones are in git history
   release notes, support policy.
 - **Measure on the target CPUs.** Deferred from merged work: `rdrand` cost per handshake
   (about 42,000 cycles on Zen 2, PR #22) on Zen 2 and Skylake; SACK recovery (PRs #23,
-  #25) and the 128 KiB post-loss cap (PR #39) on the cx23 (results so far are QEMU TCG
-  and CI netem only; if the cx23 contradicts the cap, go back to the old limit).
+  #25), the 128 KiB post-loss cap (PR #39), and how a loss is mended since (every
+  report read, new segments meanwhile, the window doubling until the first loss) on the
+  cx23: results so far are QEMU and netem only. If the cx23 contradicts the cap, go back
+  to the old limit: without it 6 MiB took 11 to 22% less where a path holds more than
+  128 KiB and little is lost (20 Mbit/s at 100 ms, 100 Mbit/s at 20 and 50 ms), and 3 to
+  9% more through a queue of 10 or 60 packets at 20 Mbit/s.
   A software generator needs a reviewed reseed and failure model before it serves
   handshake secrets.
-- **Lossy high-latency paths.** At 100 ms and 1% loss a 6 MiB download takes about
-  26 s against 6 s without loss. Trace which recovery path takes the time (a packet
-  capture with `tools/tl.py`: TShark's RTO labels were SACK repairs, and Linux client
-  counters do not see our retransmissions) before changing retransmission, congestion
-  control or pacing. Keep the file hash checked in every case.
-- **Pacing for shallow queues.** A 10-packet queue at 50 ms takes 34 s for 6 MiB (4.3 s
-  with a 60-packet queue). Revisit only with a signal that tells capacity from delay and
-  queue, and keep it only if it costs nothing at 1.2 GB/s on the cx23.
+- **Frames at once into short queues.** With TSO a frame is a third of the window, and
+  the card sends it as one burst. Through a queue of 10 packets (20 Mbit/s, 50 ms) 6 MiB
+  take 15 s, and 4 s from an image without TSO, where a Linux sender takes 4.2 to 4.7 s
+  and a paced one 3.2 s; through a queue of 60, 3.9 s against 3.0 s (`tools/bneck.sh`
+  takes either image now). Smaller frames while the window is small, or pacing: keep it
+  only if it costs nothing at 1.2 GB/s on the cx23. The same burst is what netem moves
+  as one packet: its reordered path takes 10 to 14 s with TSO, 3.5 s without.
 
 ## Decided
 
@@ -43,9 +46,24 @@ Open items first. The measurements behind the decided ones are in git history
 - P-256 table scan unrolled four entries per iteration (PR #52); X25519 multiply-add
   fusion measured and dropped.
 - Non-HOT routines placed around HOT ones to cut padding; `vm` stays first.
-- Pacing (burst cap, one- and five-tick) tried under QEMU: no gain, not kept.
+- Pacing (burst cap, one- and five-tick) tried under QEMU: no gain, not kept. (Over the
+  path that then stood for a queue of 10 packets: `tools/bneck.sh` gave netem's `limit`
+  the packets it was delaying too, so 10 passed in 25 ms and the rest were dropped. The
+  narrow place has a qdisc of its own now, and the 34 s were the test's.)
 - Post-loss flight cap 128 KiB (PR #39); 256 KiB was slower on lossy and reordered paths.
 - Initial window stays at 10 segments: 14 showed no repeatable gain.
+- How a loss is mended (`tcp.tx`, `tools/sacktest.py`): every ack's SACK report is read,
+  so what is lost in many places goes again as the acks come; an ack that moves on does
+  not send again what a report already sent; a report of a segment got twice (D-SACK)
+  is no loss, and makes the connection slower to take late for lost; new segments go
+  while a loss is mended; the window doubles until the first loss. Eleven paths, 6 MiB,
+  an image without TSO: within 15% of a Linux sender with CUBIC (`bench/README.md`),
+  from up to four times its time.
+- Lossy high-latency paths: at 100 ms and 1% loss 6 MiB take 32 to 36 s, and 29 to 34 s
+  from a Linux sender with CUBIC or Reno. That is what halving at every loss costs
+  there, not a repair that takes too long.
+- Lossy load runs give a fetch 200 s (`taprunc.sh`): a Linux client whose SYN was lost
+  asks again after 3, 6, 12 and 24 s, and 60 s held five tries.
 - Port 80 releases a parked pipelined request on the pure ACK that takes all we sent
   (`ooent`).
 - IPv6 SYN-ACKs advertise MSS 1,220.

@@ -41,15 +41,17 @@ how-it-works. Those are in `docs/`, read when needed:
 
 ## Where it stands
 - The system part must stay under 18,000 bytes (site excluded; `make` and release CI
-  check it). With the one-file `www/` site: 17,066 with DHCP, 16,584 with a fixed IPv4
-  address (`IP=`, `-i`), 17,754 with IPv6 (`IP6=`, `-6`). Larger path tables and
+  check it). With the one-file `www/` site: 17,083 with DHCP, 16,601 with a fixed IPv4
+  address (`IP=`, `-i`), 17,771 with IPv6 (`IP6=`, `-6`). Larger path tables and
   certificate chains add to it.
 - Boots from BIOS, UEFI (`src/efi.asm`, tested with OVMF only) or GRUB; all the RAM, up
   to 4 processors, modern virtio-net. Serves GET and HEAD by path with compressed forms,
   ETag and 304, keep-alive, 400 without Host. Port 80 redirects, or with `--plain80`
   answers every request with the page at `/` (what `tools/haproxy.py` backends use).
 - TCP: retransmit timer from the connection's round trip, sends within the client's
-  window, a bounded SACK scoreboard repairs several losses per flight.
+  window; every ack's SACK report is read, so what is lost in many places goes again as
+  the acks come, and new segments go meanwhile. A report of a segment got twice (D-SACK)
+  is no loss.
 - `./k18 publish`, `deploy` and `renew` write the raw disk from a host's rescue system
   (`--grub`: beside a Linux). `ci/publish.yml` publishes on a push; its daily certificate
   check has never been seen to start on GitHub.
@@ -110,7 +112,7 @@ the source or a test script while it runs.
 - `k18`: `tools/k18test.sh` and `unshare -Urn tools/hosttest.sh` (2.5 min; a made-up
   machine, not what a host does).
 - `tools/gen.py`, `tools/pack.py`, `tools/made.py`, the Makefile: `tools/repro.sh`.
-- Anything else: `tools/suite.sh` (86 runs, 20 min); also `SMP=1` after touching what
+- Anything else: `tools/suite.sh` (87 runs, 20 min); also `SMP=1` after touching what
   processors share or how the machine starts.
 - Boot or the polling loops: `measure.sh` with `DEBUG=1` and `LIFE=` images too
   (`DEBUG=1` fails at port 80's page: its page is the counters).
@@ -121,8 +123,10 @@ the source or a test script while it runs.
 - `.resend`, `.tx`, `sendseg`, `tcp_send`, timers, handshake buffers, cookie rules: the
   lossy runs 16 times each and the site test under loss a few times (bugs there show
   once in thousands).
-- What lets segments go (`C_CW`, the window, what counts as lost): `tools/bneck.sh` over
-  a few paths next to the last commit's image.
+- What lets segments go (`C_CW`, the window, what counts as lost):
+  `B=build-site-notso unshare -Urn ./tap.sh python3 tools/sacktest.py`, and
+  `tools/bneck.sh` over a few paths next to the last commit's image, without TSO and
+  with it; a path that looks slow also from a Linux sender (docs/pitfalls.md).
 - If make reports a hot routine's jump on a 32-byte boundary:
   `tools/jcc.py build/os.lst mask ROUTINE`, and the new mask after `HOT`.
 - Then a real machine for anything that could differ there, and `bench/` from a load

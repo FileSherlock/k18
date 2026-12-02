@@ -32,8 +32,8 @@ certificate; backends serve plain HTTP on port 80, packed with `--plain80`. See
 
 ## What you get
 
-- **Small.** With the one-file `www/` site the system is 17,066 bytes with DHCP, 16,584
-  with a fixed IPv4 address, 17,754 with IPv6 (a release-assurance build; certificates
+- **Small.** With the one-file `www/` site the system is 17,083 bytes with DHCP, 16,601
+  with a fixed IPv4 address, 17,771 with IPv6 (a release-assurance build; certificates
   vary it slightly). No build may pass 18,000 bytes; larger path tables and
   certificate chains use that room. Your files follow, each stored as the response it
   is sent as, with gzip and brotli forms where smaller.
@@ -55,8 +55,8 @@ certificate; backends serve plain HTTP on port 80, packed with `--plain80`. See
 - **Fast.** On a Hetzner cx23 (2 shared vCPUs): 13,200 to 14,300 new TLS 1.3 connections
   a second, more than three times nginx with BoringSSL; 105,000 to 125,000 small pages a
   second on kept connections, against nginx's 34,000; large files at 1.2 GB/s, a quarter
-  more than nginx. A bounded SACK scoreboard repairs several losses from one flight;
-  narrow paths still need care with the window. [bench/README.md](bench/README.md).
+  more than nginx. Over narrow, long or lossy paths a large file takes about as long as
+  from a Linux sender, short queues excepted. [bench/README.md](bench/README.md).
 - **Reproducible.** An image without its key is the same bytes for whoever builds it.
   Each build writes what it is to `OUT/made`; `tools/repro.sh` rebuilds the system from
   the source, that file and the certificates and compares.

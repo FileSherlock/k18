@@ -46,10 +46,19 @@ One or two lines each. Add to it when something costs an hour; delete what stops
 - netem drops a GSO packet as one loss, and Linux retries a lost first flight after 3 s
   then 6 s: at 5% loss a handshake can pass a 20 s timeout.
 - For a rare failure, run the lossy test 16 times, and as many on the last commit.
-- A lossy run can fail by the test's own loss: a client whose SYN was lost has no round
-  trip, retries a request after 3, 6, 12 and 24 s, and five losses in a row are tapc's
-  60 s (`plain_loss3`, twice in 180 runs, the commit before too). A capture of the tap
-  lacks what netem dropped; the client's IP ids count every packet its socket sent.
+- A lossy run can fail by the test's own loss. A Linux client whose SYN was lost has no
+  round trip: it asks again after 3, 6, 12 and 24 s, and keeps what it doubled to until
+  an exchange goes through at the first try (on the tap: a later fetch's first retry
+  after 0.4 s, not 0.2). Five tries were tapc's 60 s, and at 3% each way one run of
+  16,000 in 800 lost all five (`plain_loss3`, twice in 180): `taprunc.sh` gives lossy
+  runs 200 s. A capture of the tap lacks what netem dropped; the client's IP ids count
+  every packet its socket sent.
+- netem's `limit` counts the packets it is only delaying: `rate 20mbit delay 25ms limit
+  10` passes 10 packets in 25 ms whatever the rate. `bneck.sh`'s "queue of 10" was
+  that, and took 34 s; a real one takes 4. The narrow place gets a qdisc of its own
+  (tbf, under netem).
+- Before a path is called slow, a Linux sender's time over it (`tools/bnecklin.sh`). At
+  1% loss CUBIC and Reno take as long as we do.
 - A test knob can break what it tests (forced sequence bits removed the SYN cookie's
   meaning): check a control far from the edge.
 - A test's client has its own TCP rules: Linux takes a RST only at the exact next
@@ -130,6 +139,20 @@ One or two lines each. Add to it when something costs an hour; delete what stops
 - What a record says ends at its content type byte (23): a length check in front of a
   scan that stops there is 14 bytes of the same thing, and one with the wrong target
   answered two-byte records with a 405.
+- An ack that reports a segment the client got twice (D-SACK) repeats, and is no sign of
+  a loss: counted as one, three of them sent the next segment again and halved the
+  window, and each segment sent in vain brought three more. 132 of 148 segments that
+  went again over a 5 Mbit/s path had arrived.
+- Two rules that send again must know of each other: the ack that moved on sent again
+  the hole the SACK reports had just sent. One cursor says what has gone.
+- Linux sends one ack for all that came out of order in a millisecond: count what its
+  report holds, not the acks.
+- While nothing new goes during a repair, all that is on its way drains, and what may be
+  goes at once afterwards: into a queue of 30, 69 segments, of which 38 were lost.
+- A repair ends where the flight ended when the loss was seen (`C_REC`), and sends
+  nothing again beyond that: of what went later, an ack that stops short says nothing,
+  and a report that shows it missing is the next loss. Without that mark, or with one
+  that moved, 13 to 29 segments went again in vain in a download with 46 losses.
 
 ## Measuring
 - Over tap, QEMU's packet path is the limit; on the server, the host's network path
@@ -188,9 +211,7 @@ One or two lines each. Add to it when something costs an hour; delete what stops
 - The data timer in the SYNs' table: a SYN flood pushes real timers out.
 - Delaying the ack of a request with a long response: clients give up.
 - A window doubling past 64 KB without SACK: dozens lost at once on narrow paths, one
-  recovered per round trip.
-- A client's SACK information used without keeping it: Linux bunches its acks, and
-  D-SACK looks the same.
+  recovered per round trip. (With every report read it doubles until the first loss.)
 - Three bits for the client's window shift: Linux sends 10.
 - `vm` dispatching through a table of addresses: the indirect call predicts worse, and
   signatures were slower.

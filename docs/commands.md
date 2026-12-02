@@ -68,7 +68,7 @@ The system part of `os.bin` (without the site and the disk) must be under 18,000
 `make` (`size-check`) and CI check it for each site and build. The chain and the site's
 path table count: check the actual `CERT` and `IP6` before deploying.
 `python3 tools/sizes.py build/os.lst`: bytes per routine. With the one-file `www/`,
-measured: 17,066 with DHCP, 16,584 with `IP`, 17,754 with `IP6` (246 to spare: a compact
+measured: 17,083 with DHCP, 16,601 with `IP`, 17,771 with `IP6` (229 to spare: a compact
 certificate); the chain makes these vary a little. A byte saved in front of `vm`, the
 first routine `HOT` places, is one more of padding until they are 32: measure all three.
 
@@ -119,7 +119,7 @@ hash table of paths.
 
 ## Tests
 
-- `tools/suite.sh [JOBS] [name...]`: everything below (86 runs, twenty minutes, 4 at a
+- `tools/suite.sh [JOBS] [name...]`: everything below (87 runs, twenty minutes, 4 at a
   time; logs in `$LOGS`, named on the last line). `SMP=1`/`SMP=4` for other than 2
   processors. One failed connection is a FAIL. On a loaded host `raw1m_20k` can time out
   a few in a million: rerun it alone (`tools/suite.sh 1 raw1m_20k`) before believing it.
@@ -162,7 +162,9 @@ A bare script, or `...`, runs as `unshare -Urn ./tap.sh COMMAND`; variables go i
 - `./taprunc.sh [PER] [BASE_PORT] [W]`: the load test. `tools/tapc.c` (epoll, OpenSSL,
   verifying chain and name) opens PER connections from each of W addresses (10.0.2.32
   up, W ≤ 32) at once and fetches over each at the end. Before `unshare`: `LOSS=1` (%
-  each way), `MTU=n`, `TIMEOUT=10`, `SUITES=`, `NOMARK=1` (no fetches between),
+  each way), `MTU=n`, `TIMEOUT=10` (60 s for a fetch if not given; 200 s with `LOSS`: a
+  Linux client whose SYN was lost asks again after 3, 6, 12 and 24 s), `SUITES=`,
+  `NOMARK=1` (no fetches between),
   `PLAIN=1 INFLIGHT=64` (port 80), `SMP=n` (2), `MEM=n` MiB (256), `KEX=P-256:X25519`
   (a HelloRetryRequest each), `V6=1` (IPv6; also for `sitetest.sh tap`: the `*6*` runs).
 - `build/rawc N [W]` (`gcc -O2 -o build/rawc tools/rawc.c`): the scale test. N plain
@@ -180,6 +182,12 @@ A bare script, or `...`, runs as `unshare -Urn ./tap.sh COMMAND`; variables go i
   80 and 443: MSS below 216, acks for unsent data, far sequence numbers, returning
   ports, RSTs off by one. A connection with 21 of them sent into it must still work.
   Without these rules 15 of its checks failed.
+- `B=build-site-notso ... tools/sacktest.py` (seconds; `sack`): a client made of frames
+  asks for the large file and says what one with losses would, an ack at a time: what
+  goes again (a hole with three segments reported beyond it, each once, also in several
+  places and side by side), what does not (reports of a segment got twice, what a
+  report already sent), and that new segments go while a loss is mended. Without these
+  rules 8 of its checks failed.
 - `unshare -Urn tools/dhcptest.sh` (a minute; `dhcp`, `dhcp_smp4`): the DHCP client
   against `tools/dhcptest.py`: retries with new IDs, ignores malformed answers and ones
   not to its question, takes only the offering server's yes for the offered address,
@@ -194,11 +202,15 @@ A bare script, or `...`, runs as `unshare -Urn ./tap.sh COMMAND`; variables go i
   nothing is sent twice.
 - `SMP=3 MON=/tmp/k18mon ... tools/cputest.py` (`cpus3`): exactly the processors taking
   no frames are halted.
-- `tools/bneck.sh` (image `NOTSO=1`): a bottleneck of `BRATE` Mbit/s (20), `BQUEUE`
-  packets (60), `BDELAY` ms each way (25), `BLOSS` % (0), `BREORDER` % with `BGAP` (5),
-  `BSEED`; fetches a large file, reports time and drops. `CAP=file` captures,
-  `tools/tl.py file` prints a timeline. `tools/bnecktest.sh`: two paths with time limits
-  (`bneck`).
+- `tools/bneck.sh`: a way of `BDELAY` ms each way (25) with `BLOSS` % lost (0) and
+  `BREORDER` % overtaking with `BGAP` (5), `BSEED`, and at its end a bottleneck of
+  `BRATE` Mbit/s (20) with a queue of `BQUEUE` packets (60) of its own; fetches a large
+  file, reports time and drops. An image with `NOTSO=1` sends a segment a frame; one
+  with TSO sends what the card would, a frame of segments at once (netem then loses and
+  reorders whole frames). `CAP=file` captures, `tools/tl.py file` prints a timeline.
+  `tools/bnecktest.sh`: two paths with time limits (`bneck`). `unshare -Urn
+  tools/bnecklin.sh FILE`: what a Linux sender takes over the same path (`CC=cubic` or
+  `reno`, `QD=fq` for a paced one).
 
 ### Fuzzing and outside vectors
 
