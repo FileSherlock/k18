@@ -10,6 +10,12 @@ PER=${1:-64512} BASE=${2:-1024} W=${3:-1}
 export B=${B:-build}
 [[ -x $B/tapc && $B/tapc -nt tools/tapc.c ]] || gcc -O2 -o "$B/tapc" tools/tapc.c -lssl -lcrypto || exit 1
 ulimit -n $((PER + 200)) || exit 1
+# Over a lossy path (tap.sh's LOSS) a fetch gets 200 s, not tapc's 60. A Linux client whose
+# SYN was lost has no round trip to go by: it asks again after 3 s, then 6, 12 and 24, and
+# keeps what it doubled to until an exchange goes through at the first try. In 60 s that
+# is five tries, and with 3% lost each way one run of 16,000 connections in 800 loses all
+# five of some fetch; in 200 s it is seven tries, and one run in 100,000.
+[[ -n ${LOSS:-} ]] && export TIMEOUT=${TIMEOUT:-200}
 D=$(mktemp -d)
 mem() { awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo; }
 ( while sleep 15; do
